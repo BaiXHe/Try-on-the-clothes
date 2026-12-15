@@ -22,7 +22,7 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
     private var lastY=0f
     private val scale=ScaleGestureDetector(ctx,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScale(d:ScaleGestureDetector):Boolean {
-            zoom=(zoom*d.scaleFactor).coerceIn(.65f,4f)
+            zoom=(zoom*d.scaleFactor).coerceIn(.65f,8f)
             return true
         }
     })
@@ -49,34 +49,51 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         requestRender()
         return true
     }
-    private class Strip(rows:List<Ring>) {
-        val count=(rows.size-1)*(SIDES+1)*2
-        private fun buffer()=ByteBuffer.allocateDirect(count*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    fun portrait() {
+        angle=0f
+        pan=-.436f
+        zoom=5.6f
+        requestRender()
+    }
+    @Volatile var clay=false
+    private class Strip(surface:Surface) {
+        val color=surface.color
+        val rows=surface.rows.size
+        val columns=surface.rows.first().size
+        private fun buffer()=ByteBuffer.allocateDirect(rows*columns*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
         val points=buffer()
         val normals=buffer()
+        val count=(rows-1)*(columns+1)*2
+        val indices=ByteBuffer.allocateDirect(count*2).order(ByteOrder.nativeOrder()).asShortBuffer()
         init {
-            for(j in 0 until rows.lastIndex) for(i in 0..SIDES) for(k in j..j+1) {
-                val r=rows[k]
-                val p=r.point(i)
-                for(value in p) points.put(value.toFloat())
-                val prev=rows[max(0,k-1)].point(i)
-                val next=rows[min(rows.lastIndex,k+1)].point(i)
-                val t=2*PI*i/SIDES
-                val nx=r.b*cos(t)
-                val nz=r.a*sin(t)
-                val ny=-(nx*(next[0]-prev[0])+nz*(next[2]-prev[2]))/(next[1]-prev[1])
-                val norm=max(1e-9,sqrt(nx*nx+ny*ny+nz*nz))
-                normals.put((nx/norm).toFloat()).put((ny/norm).toFloat()).put((nz/norm).toFloat())
+            val grid=surface.rows
+            for(j in grid.indices) for(i in 0 until columns) {
+                val p=grid[j][i]
+                points.put(p.x.toFloat()).put(p.y.toFloat()).put(p.z.toFloat())
+                val up=grid[min(rows-1,j+1)][i]-grid[max(0,j-1)][i]
+                val around=grid[j][(i+1)%columns]-grid[j][(i+columns-1)%columns]
+                val n=up.cross(around)
+                val len=max(1e-12,n.length())
+                normals.put((n.x/len).toFloat()).put((n.y/len).toFloat()).put((n.z/len).toFloat())
             }
+            for(j in 0 until rows-1) for(i in 0..columns) {
+                val offset=j*columns+i%columns
+                indices.put(offset.toShort()).put((offset+columns).toShort())
+            }
+            indices.rewind()
             points.rewind()
             normals.rewind()
         }
     }
+    private val generation=java.util.concurrent.atomic.AtomicLong()
     fun update(values:Map<String,Double>,female:Boolean) {
         val copy=values.toMap()
+        val token=generation.incrementAndGet()
         queueEvent {
-            mesh=body(copy,female).map { Strip(it) }
-            heightCm=copy.getValue("height").toFloat()
+            if(token==generation.get()) {
+                mesh=Anatomy(copy,female).surfaces.map { Strip(it) }
+                heightCm=copy.getValue("height").toFloat()
+            }
         }
         requestRender()
     }
@@ -85,6 +102,12 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         g.glEnable(GL_DEPTH_TEST)
         g.glEnable(GL_LIGHTING)
         g.glEnable(GL_LIGHT0)
+        g.glEnable(GL_LIGHT1)
+        g.glLightfv(GL_LIGHT1,GL_POSITION,floatArrayOf(.9f,.4f,-.7f,0f),0)
+        g.glLightfv(GL_LIGHT1,GL_DIFFUSE,floatArrayOf(.46f,.49f,.55f,1f),0)
+        g.glLightfv(GL_LIGHT0,GL_DIFFUSE,floatArrayOf(.82f,.8f,.77f,1f),0)
+        g.glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,floatArrayOf(.085f,.08f,.075f,1f),0)
+        g.glMaterialf(GL_FRONT_AND_BACK,GL_SHININESS,24f)
         g.glLightfv(GL_LIGHT0,GL_POSITION,floatArrayOf(-.6f,.9f,1f,0f),0)
         g.glLightModelfv(GL_LIGHT_MODEL_AMBIENT,floatArrayOf(.39f,.4f,.44f,1f),0)
         g.glMaterialfv(GL_FRONT_AND_BACK,GL_DIFFUSE,floatArrayOf(.57f,.61f,.66f,1f),0)
@@ -108,8 +131,10 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         for(strip in mesh) {
             g.glVertexPointer(3,GL_FLOAT,0,strip.points)
             g.glNormalPointer(GL_FLOAT,0,strip.normals)
-            for(j in 0 until strip.count/((SIDES+1)*2))
-                g.glDrawArrays(GL_TRIANGLE_STRIP,j*(SIDES+1)*2,(SIDES+1)*2)
+            val c=if(clay) 0x9ca5ae else strip.color
+            g.glMaterialfv(GL_FRONT_AND_BACK,GL_DIFFUSE,floatArrayOf(
+                (c shr 16)/255f,((c shr 8) and 255)/255f,(c and 255)/255f,1f),0)
+            g.glDrawElements(GL_TRIANGLE_STRIP,strip.count,GL_UNSIGNED_SHORT,strip.indices)
         }
     }
 }

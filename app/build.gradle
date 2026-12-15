@@ -14,8 +14,8 @@ android {
         applicationId 'io.github.baixhe.tryon'
         minSdk 29
         targetSdk 35
-        versionCode 2
-        versionName '0.1.1'
+        versionCode 3
+        versionName '0.1.2'
     }
 }
 dependencies { testImplementation 'junit:junit:4.13.2' }

@@ -11,6 +11,70 @@ import android.widget.*
 import java.util.Locale
 
 class FitActivity:Activity() {
+    private lateinit var photo:ImageView
+    private var ratio:Double?=null
+    private var left:Float?=null
+    private var category=0
+    private var currentGroup=-1
+    private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+    private fun choosePhoto() {
+        if(photo.visibility==android.view.View.VISIBLE) {
+            clearPhoto()
+            refresh()
+            return
+        }
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),23)
+    }
+    private fun clearPhoto() {
+        photo.setImageDrawable(null)
+        photo.visibility=android.view.View.GONE
+        left=null
+        ratio=null
+    }
+    override fun onActivityResult(code:Int,result:Int,data:Intent?) {
+        super.onActivityResult(code,result,data)
+        if(code!=23 || result!=RESULT_OK) return
+        val uri=data?.data ?: return
+        val profile=female
+        Thread {
+            val ref=runCatching { reference(contentResolver,uri) }.getOrNull()
+            runOnUiThread {
+                if(isDestroyed || isFinishing || profile!=female) return@runOnUiThread
+                if(ref==null) { toast("无法读取照片"); return@runOnUiThread }
+                category=2
+                photo.setImageBitmap(ref.image)
+                photo.visibility=android.view.View.VISIBLE
+                ratio=ref.fraction
+                left=null
+                preview.portrait()
+                refresh()
+                toast(if(ratio==null) "未定位到单人双眼，可对照照片手动调整" else "依次点照片中左右太阳穴外缘，避开发丝")
+            }
+        }.start()
+    }
+    private fun calibrate(x:Float) {
+        val fraction=ratio ?: return
+        val drawable=photo.drawable ?: return
+        val bounds=android.graphics.RectF(drawable.bounds)
+        photo.imageMatrix.mapRect(bounds)
+        if(x !in bounds.left..bounds.right || bounds.width()<=0) return
+        val start=left
+        if(start==null) {
+            left=x
+            toast("再点另一侧头部外缘")
+            return
+        }
+        left=null
+        val width=kotlin.math.abs(x-start)/bounds.width()
+        val skull=section(0.0,values.getValue("head"),1.19)
+        val estimate=Math.round(10*fraction*2*skull.a/width)/10.0
+        if(estimate !in 4.0..8.0) { toast("结果超出范围，请重新点选两侧边缘"); return }
+        AlertDialog.Builder(this).setTitle("估算瞳距 "+fmt(estimate)+" cm")
+            .setMessage("依据照片双眼间距、点选宽度及当前头围近似换算。仅供外观参考。")
+            .setPositiveButton("应用"){ _,_->save(values+("eyes" to estimate)) }
+            .setNegativeButton("取消",null).show()
+    }
     private val prefs by lazy { getSharedPreferences("body_v1",MODE_PRIVATE) }
     private var female=false
     private lateinit var preview:Preview
@@ -41,11 +105,24 @@ class FitActivity:Activity() {
         title=TextView(this).apply { textSize=17f; gravity=Gravity.CENTER }
         root.addView(title,MATCH_PARENT,dp(36))
         preview=Preview(this)
-        root.addView(preview,LinearLayout.LayoutParams(MATCH_PARENT,0,1.35f))
+        photo=ImageView(this).apply {
+            visibility=android.view.View.GONE
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            setOnTouchListener { _,e ->
+                if(e.actionMasked==android.view.MotionEvent.ACTION_UP) calibrate(e.x)
+                true
+            }
+        }
+        root.addView(row().apply {
+            addView(preview,LinearLayout.LayoutParams(0,MATCH_PARENT,1f))
+            addView(photo,LinearLayout.LayoutParams(0,MATCH_PARENT,1f))
+        },LinearLayout.LayoutParams(MATCH_PARENT,0,1.55f))
         root.addView(row().apply {
             item("正面"){ preview.pose(0f) }
             item("侧面"){ preview.pose(90f) }
             item("背面"){ preview.pose(180f) }
+            item("脸部"){ preview.portrait() }
+            item("材质"){ preview.clay=!preview.clay; preview.requestRender() }
             item("旧试衣"){ startActivity(Intent(this@FitActivity,MainActivity::class.java)) }
         })
         root.addView(row().apply {
@@ -57,12 +134,19 @@ class FitActivity:Activity() {
                     .setPositiveButton("恢复"){ _,_->save(preset(female)) }.setNegativeButton("取消",null).show()
             }
         })
+        root.addView(row().apply {
+            item("量体"){ category=0; clearPhoto(); preview.pose(0f); refresh() }
+            item("体态"){ category=1; clearPhoto(); preview.pose(90f); refresh() }
+            item("捏脸"){ category=2; preview.portrait(); refresh() }
+            item("照片开关"){ choosePhoto() }
+        })
         list=row().apply { orientation=LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(list) },LinearLayout.LayoutParams(MATCH_PARENT,0,1f))
         setContentView(root)
         switch(prefs.getBoolean("female",false))
     }
     private fun switch(next:Boolean) {
+        clearPhoto()
         female=next
         prefs.edit().putBoolean("female",next).apply()
         undo.clear()
@@ -85,23 +169,45 @@ class FitActivity:Activity() {
         title.text=(if(female) "女模" else "男模")+"  ·  "+fmt(values.getValue("height"))+" cm   /   本地档案"
         preview.update(values,female)
         list.removeAllViews()
-        list.addView(TextView(this).apply { text="左右旋转 · 上下平移 · 双指缩放\n点击尺寸编辑，初始值为示例，左右对称" })
-        for(field in measures) list.addView(button(field.label+"      "+fmt(values.getValue(field.key))+" cm  ›"){ edit(field) })
+        val group=when(category) {
+            1 -> appearance.take(4)
+            2 -> appearance.drop(4)
+            else -> measures
+        }
+        list.addView(TextView(this).apply {
+            text=when(category) {
+                1 -> "体态 · 调节轮廓及重心，数值仅用于外观"
+                2 -> "捏脸 · 照片仅作本次参考，再点照片开关可清除"
+                else -> "量体 · 滑动旋转或平移，双指缩放。初始值为示例"
+            }
+        })
+        for(field in group) list.addView(button(field.label+"      "+fmt(values.getValue(field.key))+unit(field)+"  ›"){ edit(field) })
+        if(currentGroup!=category) {
+            currentGroup=category
+            (list.parent as? ScrollView)?.scrollTo(0,0)
+        }
+    }
+    private fun unit(f:Measure)=when(f.key) {
+        "lean" -> "°"
+        "hair" -> ""
+        "eyes","mouth" -> " cm"
+        else -> if(f in measures) " cm" else " %"
     }
     private fun edit(f:Measure) {
         val initial=values.getValue(f.key)
+        val step=if(f.key=="hair") 1 else 10
         val input=EditText(this).apply {
-            inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
             setText(fmt(initial))
             selectAll()
         }
         val bar=SeekBar(this).apply {
-            max=(f.max-f.min)*10
-            progress=Math.round(initial*10).toInt()-f.min*10
+            max=(f.max-f.min)*step
+            progress=Math.round(initial*step).toInt()-f.min*step
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(b:SeekBar,p:Int,user:Boolean) {
                     if(!user) return
-                    val n=f.min+p/10.0
+                    val n=f.min+p/step.toDouble()
                     input.setText(fmt(n))
                     val trial=values+(f.key to n)
                     if(valid(trial)) preview.update(trial,female)
@@ -116,8 +222,8 @@ class FitActivity:Activity() {
             addView(input)
             addView(bar)
         }
-        val dialog=AlertDialog.Builder(this).setTitle(f.label+" · cm")
-            .setMessage(f.guide+"\n可输入 "+f.min+"–"+f.max+" cm，保留一位小数")
+        val dialog=AlertDialog.Builder(this).setTitle(f.label+unit(f))
+            .setMessage(f.guide+"\n可输入 "+f.min+"–"+f.max+unit(f))
             .setView(panel).setPositiveButton("保存",null).setNegativeButton("取消",null).create()
         dialog.setOnDismissListener { preview.update(values,female) }
         dialog.show()
@@ -127,7 +233,7 @@ class FitActivity:Activity() {
             if(n==null || n !in f.min.toDouble()..f.max.toDouble()) {
                 input.error="请检查输入范围"
             } else {
-                val trial=values+(f.key to Math.round(n*10)/10.0)
+                val trial=values+(f.key to Math.round(n*step)/step.toDouble())
                 if(valid(trial)) {
                     save(trial)
                     dialog.dismiss()

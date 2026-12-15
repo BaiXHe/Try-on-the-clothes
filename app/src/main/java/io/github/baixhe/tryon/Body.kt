@@ -22,7 +22,7 @@ val measures = listOf(
     Measure("ankle","踝围",12,40,22.0,20.0,"脚踝上方最细处绕一周"),
     Measure("foot","脚长",17,36,26.0,23.5,"站立，从脚跟量至最长脚趾")
 )
-fun preset(female:Boolean) = measures.associate { it.key to if(female) it.female else it.male }
+fun preset(female:Boolean) = fields.associate { it.key to if(female) it.female else it.male }
 fun valid(m:Map<String,Double>) = measures.all {
     (m[it.key] ?: Double.NaN) in it.min.toDouble()..it.max.toDouble()
 } && m.getValue("inside") / m.getValue("height") in 0.33..0.55 &&
