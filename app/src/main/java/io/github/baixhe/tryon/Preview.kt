@@ -12,14 +12,15 @@ import javax.microedition.khronos.opengles.GL10.*
 import kotlin.math.*
 
 class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
-    private var torso:Surface?=null
+    private var torso:Torso?=null
+    private var arms=emptyList<Torso>()
     private var drape:Draping?=null
     private var textileId=0
     private var boundPattern:android.graphics.Bitmap?=null
-    fun wear(fabric:Fabric?,ease:Double,pattern:android.graphics.Bitmap?) {
+    fun wear(fabric:Fabric?,ease:Double,pattern:android.graphics.Bitmap?,cut:Cut=Cut.VEST) {
         queueEvent {
-            drape=fabric?.let { Draping(it,ease,pattern) }
-            torso?.let { drape?.reset(it) }
+            drape=fabric?.let { Draping(it,ease,pattern,cut) }
+            torso?.let { drape?.reset(it,arms) }
         }
         requestRender()
     }
@@ -157,8 +158,9 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         queueEvent {
             if(token==generation.get()) {
                 val parts=Anatomy(copy,female).surfaces
-                torso=parts.first { it.name=="suit" }
-                torso?.let { drape?.reset(it) }
+                torso=Torso(parts.first { it.name=="suit" }.rows)
+                arms=parts.filter { it.name=="sleeve" }.map { Torso(it.rows) }
+                torso?.let { drape?.reset(it,arms) }
                 layer=scan?.let { FaceLayer(it,parts.first { s->s.name=="face" }) }
                 val features=setOf("eye","pupil","iris","lip","brow","nostril")
                 mesh=parts.filterNot { scan!=null && it.name in features }.map { Strip(it) }

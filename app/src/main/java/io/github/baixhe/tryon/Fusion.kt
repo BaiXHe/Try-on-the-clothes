@@ -45,8 +45,9 @@ fun fuse(ctx:Context,person:Bitmap,shirt:Bitmap,p:List<XY>,fit:Float,length:Floa
     val w=person.width
     val h=person.height
     val layer=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-    val grid=shirtGrid(p[0],p[1],p[2],p[3],fit,length)
+    val grid=poseGrid(p,fit,length)
     Canvas(layer).drawBitmapMesh(shirt,16,16,grid,0,null,0,Paint(Paint.FILTER_BITMAP_FLAG))
+    relight(layer,person)
     val rect=Rect()
     val factor=min(1.0,768.0/max(w,h))
     val sw=max(64,(w*factor).roundToInt())
@@ -74,6 +75,7 @@ fun fuse(ctx:Context,person:Bitmap,shirt:Bitmap,p:List<XY>,fit:Float,length:Floa
     }
     val patch=Bitmap.createBitmap(src,sw,sh,Bitmap.Config.ARGB_8888)
     Canvas(out).drawBitmap(patch,null,rect,Paint(Paint.FILTER_BITMAP_FLAG))
+    restoreForearms(out,person,p)
     return out
 }
 

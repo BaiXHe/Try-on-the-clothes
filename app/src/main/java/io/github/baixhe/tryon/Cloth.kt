@@ -14,6 +14,8 @@ class Torso(rows:List<List<V>>) {
     val high=rows.last().first().y
     private val count=128
     private val levels=rows.map { it.first().y }.toDoubleArray()
+    private val horizontal=rows.map { row->(row.maxOf { it.x }+row.minOf { it.x })*.5 }.toDoubleArray()
+    fun axis(j:Int,f:Double)=horizontal[j]+f*(horizontal[j+1]-horizontal[j])
     private val center=rows.map { row->(row.maxOf { it.z }+row.minOf { it.z })*.5 }.toDoubleArray()
     private val radii=Array(rows.size) { j->
         val row=rows[j]
@@ -26,15 +28,29 @@ class Torso(rows:List<List<V>>) {
             for(i in row.indices) {
                 val a=row[i]
                 val b=row[(i+1)%row.size]
-                val u=a.x*z-(a.z-center[j])*x
-                val v=b.x*z-(b.z-center[j])*x
+                val u=(a.x-horizontal[j])*z-(a.z-center[j])*x
+                val v=(b.x-horizontal[j])*z-(b.z-center[j])*x
                 if(u*v<=0 && abs(u-v)>1e-10) {
                     val f=u/(u-v)
-                    radius=max(radius,(a.x+f*(b.x-a.x))*x+(a.z-center[j]+f*(b.z-a.z))*z)
+                    radius=max(radius,(a.x-horizontal[j]+f*(b.x-a.x))*x+(a.z-center[j]+f*(b.z-a.z))*z)
                 }
             }
             radius
         }
+    }
+    fun repel(p:DoubleArray,i:Int,padding:Double=.36) {
+        val y=p[i+1]
+        if(y<low || y>high) return
+        val j=level(y)
+        val f=fraction(j,y)
+        val dx=p[i]-axis(j,f)
+        val dz=p[i+2]-origin(j,f)
+        val d=sqrt(dx*dx+dz*dz)
+        val r=radius(j,f,atan2(dz,dx))+padding
+        if(d>=r) return
+        if(d<1e-8) { p[i]+=r; return }
+        p[i]+=dx*(r/d-1)
+        p[i+2]+=dz*(r/d-1)
     }
     fun level(y:Double):Int {
         val i=levels.binarySearch(y)
@@ -51,7 +67,10 @@ class Torso(rows:List<List<V>>) {
     }
 }
 
-class Cloth(private val torso:Torso, val fabric:Fabric,val ease:Double) {
+class Cloth(private val torso:Torso, val fabric:Fabric,val ease:Double,
+    val cut:Cut=Cut.VEST,private val sleeve:Boolean=false,
+    private val obstacles:List<Torso> = emptyList()) {
+    private val self=ParticleContacts(W,W*H,if(sleeve) .53 else 1.28)
     companion object { const val W=40; const val H=23; const val DT=1.0/90 }
     private class Link(val a:Int,val b:Int,val rest:Double,val compliance:Double) { var lambda=0.0 }
     private val links=ArrayList<Link>()
@@ -69,15 +88,15 @@ class Cloth(private val torso:Torso, val fabric:Fabric,val ease:Double) {
         for(j in 0 until H) for(i in 0 until W) {
             val t=2*PI*i/W
             val u=j.toDouble()/(H-1)
-            val collar=torso.high-1.0-abs(sin(t)).pow(5)*(if(sin(t)>0) 8 else 3)
-            val hem=torso.low+(torso.high-torso.low)*.145
+            val collar=if(sleeve) torso.high-1.4 else torso.high-1.0-abs(sin(t)).pow(5)*(if(sin(t)>0) 8 else 3)
+            val hem=if(sleeve) collar-(collar-torso.low)*cut.sleeve else torso.low+(torso.high-torso.low)*cut.hem
             val y=hem+(collar-hem)*u
             val level=torso.level(y)
             val f=torso.fraction(level,y)
             val radius=torso.radius(level,f,t)+.68+ease*(1-u*u)
             val n=id(j,i)
-            fixed[n]=j==H-1 && abs(cos(t))>.6
-            xyz[n*3]=radius*cos(t)
+            fixed[n]=j==H-1 && (sleeve || abs(cos(t))>.6)
+            xyz[n*3]=torso.axis(level,f)+radius*cos(t)
             xyz[n*3+1]=y
             xyz[n*3+2]=torso.origin(level,f)+radius*sin(t)
         }
@@ -113,7 +132,7 @@ class Cloth(private val torso:Torso, val fabric:Fabric,val ease:Double) {
         val i=n*3
         val j=torso.level(xyz[i+1])
         val f=torso.fraction(j,xyz[i+1])
-        val x=xyz[i]
+        val x=xyz[i]-torso.axis(j,f)
         val z=xyz[i+2]-torso.origin(j,f)
         val r=sqrt(x*x+z*z).coerceAtLeast(1e-9)
         val gap=r-torso.radius(j,f,atan2(z,x))
@@ -137,7 +156,11 @@ class Cloth(private val torso:Torso, val fabric:Fabric,val ease:Double) {
         for(link in links) link.lambda=0.0
         repeat(5) {
             for(link in links) constrain(link)
-            for(n in fixed.indices) if(!fixed[n]) clearance(n,true)
+            if(it==4) self.project(xyz,fixed)
+            for(n in fixed.indices) if(!fixed[n]) {
+                if(it==2 || it==4) for(obstacle in obstacles) obstacle.repel(xyz,n*3)
+                clearance(n,true)
+            }
         }
     }
 }

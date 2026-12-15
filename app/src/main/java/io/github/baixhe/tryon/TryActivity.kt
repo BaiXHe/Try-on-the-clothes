@@ -161,6 +161,7 @@ class TryActivity:Activity() {
         useGan=generate
         result=null
         view.setImageBitmap(person)
+        val startTime=android.os.SystemClock.elapsedRealtime()
         job(if(generate) "本机识别并生成衣缘，首次加载请稍候…" else "本机识别肩部和髋部…",{
             require(b.hasAlpha() && listOf(0,b.width-1).any { x-> Color.alpha(b.getPixel(x,0))<128 }) { "离线试穿需要透明背景的上衣 PNG" }
             val points=pose ?: landmarks(a)
@@ -170,7 +171,7 @@ class TryActivity:Activity() {
             result=it.second
             view.setImageBitmap(result)
             adjust.visibility=View.VISIBLE
-            status.text=if(generate) "本地 MI-GAN 已重绘衣缘 · 调整宽长会重新生成" else "离线贴合预览 · 松开滑块更新，不模拟布料"
+            status.text=if(generate) "本机耗时 ${android.os.SystemClock.elapsedRealtime()-startTime} ms · 光影适配及衣缘重绘完成" else "离线贴合预览 · 松开滑块更新，不模拟布料"
         }
     }
     private fun cloud() {

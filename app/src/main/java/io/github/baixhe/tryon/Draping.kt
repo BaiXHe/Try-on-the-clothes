@@ -7,7 +7,8 @@ import javax.microedition.khronos.opengles.GL10
 import javax.microedition.khronos.opengles.GL10.*
 import kotlin.math.*
 
-class Draping(val fabric:Fabric,val ease:Double,val pattern:Bitmap?) {
+class Draping(val fabric:Fabric,val ease:Double,val pattern:Bitmap?,val cut:Cut=Cut.VEST,private val sleeve:Boolean=false) {
+    private var sleeves=emptyList<Draping>()
     private var cloth:Cloth?=null
     private val w=Cloth.W
     private val h=Cloth.H
@@ -36,14 +37,17 @@ class Draping(val fabric:Fabric,val ease:Double,val pattern:Bitmap?) {
         }
         uv.rewind()
     }
-    fun reset(torso:Surface) {
-        cloth=Cloth(Torso(torso.rows),fabric,ease)
+    fun reset(body:Torso,arms:List<Torso>) {
+        cloth=Cloth(body,fabric,ease,cut,sleeve,arms)
+        if(!sleeve && cut.sleeve>0) sleeves=arms.map { arm->
+            Draping(fabric,ease*.34,pattern,cut,true).also { it.reset(arm,listOf(body)) }
+        }
         remaining=210
         last=0
         elapsed=0.0
         breeze=0
     }
-    fun gust() { breeze=70; remaining=260; last=0 }
+    fun gust() { sleeves.forEach { it.gust() }; breeze=70; remaining=260; last=0 }
     fun draw(g:GL10,texture:Int,upload:Boolean):Boolean {
         val sim=cloth ?: return false
         val now=System.nanoTime()
@@ -93,6 +97,8 @@ class Draping(val fabric:Fabric,val ease:Double,val pattern:Bitmap?) {
             g.glDisableClientState(GL_TEXTURE_COORD_ARRAY)
             g.glDisable(GL_TEXTURE_2D)
         }
-        return remaining>0
+        var active=remaining>0
+        for(piece in sleeves) if(piece.draw(g,texture,false)) active=true
+        return active
     }
 }

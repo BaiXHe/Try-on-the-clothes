@@ -11,11 +11,21 @@ import android.widget.*
 import java.util.Locale
 
 class FitActivity:Activity() {
+    private var cut=Cut.TEE
     private var fabric:Fabric?=null
     private var ease=2.4
     private var pattern:android.graphics.Bitmap?=null
     private fun clothMenu() {
         val box=row().apply { orientation=LinearLayout.VERTICAL }
+        val shapes=Spinner(this).apply {
+            adapter=ArrayAdapter(this@FitActivity,android.R.layout.simple_spinner_dropdown_item,Cut.values().map { it.label })
+            setSelection(cut.ordinal)
+        }
+        box.addView(shapes)
+        box.addView(button("从透明上衣照片估算版型"){
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),43)
+            shapeTarget=shapes
+        })
         val options=RadioGroup(this)
         val labels=listOf("不穿外层")+Fabric.values().map { it.label }
         labels.forEachIndexed { index,label->
@@ -47,21 +57,48 @@ class FitActivity:Activity() {
         }
         box.addView(useTexture)
         fun applySelection() {
+            cut=Cut.values()[shapes.selectedItemPosition]
             fabric=Fabric.values().getOrNull(options.checkedRadioButtonId-101)
             ease=slider.progress/10.0
             if(!useTexture.isChecked) pattern=null
-            preview.wear(fabric,ease,pattern)
+            preview.wear(fabric,ease,pattern,cut)
             preview.pose(0f)
         }
-        AlertDialog.Builder(this).setTitle("3D 无袖上衣")
+        AlertDialog.Builder(this).setTitle("3D 上衣")
             .setMessage("选择面料与宽松度。上身后点吹风观察布料回落。")
-            .setView(box).setPositiveButton("应用"){ _,_->applySelection() }
+            .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("应用"){ _,_->applySelection() }
             .setNegativeButton("取消",null)
             .setNeutralButton("面料图片"){ _,_->
                 applySelection()
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),42)
             }.show()
+    }
+    private var shapeTarget:Spinner?=null
+    private fun suggestShape(uri:android.net.Uri) {
+        val target=shapeTarget ?: return
+        shapeTarget=null
+        Thread {
+            val guess=runCatching {
+                val src=android.graphics.ImageDecoder.createSource(contentResolver,uri)
+                val bm=android.graphics.ImageDecoder.decodeBitmap(src) { dec,info,_->
+                    dec.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    dec.setTargetSampleSize(maxOf(1,maxOf(info.size.width,info.size.height)/400))
+                }
+                val px=IntArray(bm.width*bm.height)
+                bm.getPixels(px,0,bm.width,0,0,bm.width,bm.height)
+                require(px.any { it ushr 24<64 })
+                inferCut(px,bm.width,bm.height)
+            }.getOrNull()
+            runOnUiThread {
+                if(!target.isAttachedToWindow) return@runOnUiThread
+                if(guess==null) toast("请用透明背景的正面上衣平铺图")
+                else {
+                    target.setSelection(guess.ordinal)
+                    toast("估算为"+guess.label+"，可手动修改后应用")
+                }
+            }
+        }.start()
     }
     private fun importPattern(uri:android.net.Uri) {
         Thread {
@@ -77,7 +114,7 @@ class FitActivity:Activity() {
                 if(image==null) { toast("无法读取图案"); return@runOnUiThread }
                 pattern=image
                 if(fabric==null) fabric=Fabric.COTTON
-                preview.wear(fabric,ease,pattern)
+                preview.wear(fabric,ease,pattern,cut)
             }
         }.start()
     }
@@ -106,6 +143,7 @@ class FitActivity:Activity() {
     }
     override fun onActivityResult(code:Int,result:Int,data:Intent?) {
         super.onActivityResult(code,result,data)
+        if(code==43 && result==RESULT_OK) { data?.data?.let { suggestShape(it) }; return }
         if(code==42 && result==RESULT_OK) { data?.data?.let { importPattern(it) }; return }
         if(code!=23 || result!=RESULT_OK) return
         val uri=data?.data ?: return

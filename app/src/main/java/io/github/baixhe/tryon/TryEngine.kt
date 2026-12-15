@@ -36,18 +36,24 @@ fun landmarks(image:Bitmap):List<XY> {
         .setDetectorMode(PoseDetectorOptions.SINGLE_IMAGE_MODE).build())
     try {
         val pose=Tasks.await(client.process(InputImage.fromBitmap(image,0)))
-        return listOf(PoseLandmark.RIGHT_SHOULDER,PoseLandmark.LEFT_SHOULDER,
+        val base=listOf(PoseLandmark.RIGHT_SHOULDER,PoseLandmark.LEFT_SHOULDER,
             PoseLandmark.RIGHT_HIP,PoseLandmark.LEFT_HIP).map { id->
             val p=pose.getPoseLandmark(id)
             require(p!=null && p.inFrameLikelihood>.55f) { "未找到双肩和髋部，请换一张正面半身或全身照" }
             XY(p.position.x,p.position.y)
         }
+        val extra=listOf(PoseLandmark.RIGHT_ELBOW,PoseLandmark.LEFT_ELBOW,
+            PoseLandmark.RIGHT_WRIST,PoseLandmark.LEFT_WRIST).mapNotNull { key->
+            pose.getPoseLandmark(key)?.takeIf { it.inFrameLikelihood>.65f }?.let { XY(it.position.x,it.position.y) }
+        }
+        return if(extra.size==4) base+extra else base
     } finally { client.close() }
 }
 fun dress(person:Bitmap,shirt:Bitmap,p:List<XY>,fit:Float,length:Float):Bitmap {
     val out=person.copy(Bitmap.Config.ARGB_8888,true) ?: error("内存不足")
-    val grid=shirtGrid(p[0],p[1],p[2],p[3],fit,length)
+    val grid=poseGrid(p,fit,length)
     Canvas(out).drawBitmapMesh(shirt,16,16,grid,0,null,0,Paint(Paint.FILTER_BITMAP_FLAG))
+    restoreForearms(out,person,p)
     return out
 }
 fun endpoint(value:String):URL {
