@@ -123,6 +123,7 @@ class Anatomy(private val m:Map<String,Double>,female:Boolean) {
             } else section(if(foot) "shoe" else "leg",if(foot) 0x222933 else 0x283341,0,rows.lastIndex)
             if(arm) {
                 val p=rows.first()
+                val depth=shift(h*.818)
                 val dir=sign(p.x)
                 val k=v("wrist")/17
                 for(j in 0..3) {
