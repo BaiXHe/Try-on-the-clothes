@@ -1,4 +1,16 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositories {
+        google()
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content {
+                includeGroup "junit"
+                includeGroup "org.hamcrest"
+            }
+        }
+        mavenCentral()
+    }
+}
 rootProject.name = 'Try on the clothes'
 include ':app'
