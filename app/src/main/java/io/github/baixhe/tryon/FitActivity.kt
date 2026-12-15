@@ -179,7 +179,7 @@ class FitActivity:Activity() {
         }
         title=TextView(this).apply { textSize=17f; gravity=Gravity.CENTER }
         root.addView(title,MATCH_PARENT,dp(36))
-        preview=Preview(this)
+        preview=Preview(this).apply { id=android.R.id.custom }
         photo=ImageView(this).apply {
             visibility=android.view.View.GONE
             scaleType=ImageView.ScaleType.FIT_CENTER

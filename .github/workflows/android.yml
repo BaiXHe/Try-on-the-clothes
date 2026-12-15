@@ -24,3 +24,6 @@ jobs:
           name: Try-on-the-clothes-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Android device check
+        timeout-minutes: 12
+        run: bash scripts/android-check.sh
