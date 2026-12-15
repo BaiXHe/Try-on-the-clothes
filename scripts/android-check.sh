@@ -34,11 +34,11 @@ echo "Virtualization: $accel"
 adb start-server
 "${cmd[@]}" -avd trycheck -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel "$accel" -memory 3072 -cores 2 >/tmp/emulator.log 2>&1 &
 pid=$!
-gradle :app:assembleDebugAndroidTest
+gradle -PtestEmulator :app:assembleDebugAndroidTest
 for i in {1..90}; do
   kill -0 "$pid" || exit 1
   if [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
   sleep 2
 done
 timeout 10 adb shell input keyevent 82
-gradle :app:connectedDebugAndroidTest
+gradle -PtestEmulator :app:connectedDebugAndroidTest

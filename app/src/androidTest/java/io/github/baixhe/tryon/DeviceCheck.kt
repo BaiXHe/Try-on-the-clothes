@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
 class DeviceCheck {
     @Test fun localRenderAndInference() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("io.github.baixhe.tryon.lite",ctx.packageName)
+        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+            ctx.checkSelfPermission(android.Manifest.permission.INTERNET))
         val img=Bitmap.createBitmap(512,640,Bitmap.Config.ARGB_8888)
         img.eraseColor(Color.LTGRAY)
         val top=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)

@@ -136,6 +136,7 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         zoom=5.6f
         requestRender()
     }
+    @Volatile var dark=false
     @Volatile var clay=false
     private class Strip(surface:Surface) {
         val color=surface.color
@@ -194,7 +195,7 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         textileId=0
         boundPattern=null
         skinId=skinTexture(g)
-        g.glClearColor(.93f,.94f,.95f,1f)
+        if(dark) g.glClearColor(.08f,.08f,.08f,1f) else g.glClearColor(.96f,.96f,.96f,1f)
         g.glEnable(GL_DEPTH_TEST)
         g.glEnable(GL_LIGHTING)
         g.glEnable(GL_LIGHT0)

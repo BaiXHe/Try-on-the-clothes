@@ -13,6 +13,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     final ExecutorService worker = Executors.newSingleThreadExecutor();
+    boolean night;
     Board board;
     Button garment, save, reset;
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -20,26 +21,34 @@ public class MainActivity extends Activity {
     Button button(LinearLayout row,String name,Runnable action) {
         Button b = new Button(this);
         b.setText(name);
-        b.setTextColor(0xff174c42);
+        android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+        pill.setCornerRadius(dp(24));
+        pill.setColor(night?0xff222222:0xffeeeeee);
+        b.setBackground(pill);
+        b.setTextColor(night?Color.WHITE:Color.BLACK);
         b.setOnClickListener(v -> action.run());
-        row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(48),1);
+        size.setMargins(dp(4),dp(5),dp(4),dp(5));
+        row.addView(b,size);
         return b;
     }
     @Override public void onCreate(Bundle state) {
+        LiteKt.applyLite(this);
+        night=LiteKt.darkUi(this);
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xfffaf8f3);
+        root.setBackgroundColor(night?Color.BLACK:Color.WHITE);
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(dp(16)+i.getSystemWindowInsetLeft(),dp(12)+i.getSystemWindowInsetTop(),
                     dp(16)+i.getSystemWindowInsetRight(),dp(12)+i.getSystemWindowInsetBottom());
             return i;
         });
         TextView title = new TextView(this);
-        title.setText("Try on the clothes");
+        title.setText("手动叠图");
         title.setTextSize(25);
-        title.setTypeface(Typeface.SERIF,Typeface.BOLD);
-        title.setTextColor(0xff174c42);
+        title.setTypeface(Typeface.SANS_SERIF,Typeface.BOLD);
+        title.setTextColor(night?Color.WHITE:Color.BLACK);
         root.addView(title);
         TextView hint = new TextView(this);
         hint.setText("建议使用透明背景衣服图 · 单指移动，双指缩放");
@@ -127,9 +136,9 @@ public class MainActivity extends Activity {
         final ScaleGestureDetector pinch;
         Board() {
             super(MainActivity.this);
-            setBackgroundColor(0xffe9eee8);
+            setBackgroundColor(night?0xff181818:0xfff4f4f4);
             paint.setTextSize(dp(16));
-            paint.setColor(0xff386458);
+            paint.setColor(night?0xffbbbbbb:0xff555555);
             paint.setTextAlign(Paint.Align.CENTER);
             pinch=new ScaleGestureDetector(getContext(),new ScaleGestureDetector.SimpleOnScaleGestureListener(){
                 @Override public boolean onScale(ScaleGestureDetector d) {

@@ -1,133 +1,136 @@
 package io.github.baixhe.tryon
 
-import android.app.*
-import android.content.*
-import android.graphics.*
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.os.Bundle
-import android.text.InputType
-import android.view.*
-import android.widget.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.*
+import top.yukonga.miuix.kmp.basic.*
 
-
-class TryActivity:Activity() {
-    companion object { var avatar:Bitmap?=null }
-    private var person:Bitmap?=null
-    private var shirt:Bitmap?=null
-    private var result:Bitmap?=null
+class TryActivity:ComponentActivity() {
+    companion object { var anchors:List<XY>?=null; var avatar:Bitmap?=null; var garment:Bitmap?=null }
+    private var person by mutableStateOf<Bitmap?>(null)
+    private var shirt by mutableStateOf<Bitmap?>(null)
+    private var result by mutableStateOf<Bitmap?>(null)
     private var pose:List<XY>?=null
-    private lateinit var view:ImageView
-    private lateinit var status:TextView
-    private lateinit var inputs:LinearLayout
-    private lateinit var adjust:LinearLayout
-    private var useGan=false
-    private var fit=1f
-    private var length=1.22f
+    private var display by mutableStateOf<Bitmap?>(null)
+    private var message by mutableStateOf("")
+    private var running by mutableStateOf(false)
+    private var widthRatio by mutableFloatStateOf(.5f)
+    private var lengthRatio by mutableFloatStateOf(.5f)
     private val wardrobe by lazy { Wardrobe(this) }
-    private val editor=Editor()
-    private val buttons=mutableListOf<Button>()
-    private val prefs by lazy { getSharedPreferences("editor",MODE_PRIVATE) }
-    private fun LinearLayout.action(text:String,block:()->Unit) {
-        val b=Button(context).apply { this.text=text; textSize=14f; setPadding(0,0,0,0); setOnClickListener { block() } }
-        buttons.add(b)
-        addView(b,LinearLayout.LayoutParams(0,-2,1f))
-    }
-    private fun busy(on:Boolean,msg:String) {
-        buttons.forEach { it.isEnabled=!on }
-        status.text=msg
-    }
-    private fun <T> job(message:String,work:()->T,done:(T)->Unit) {
-        busy(true,message)
+    private fun <T> job(label:String,work:()->T,done:(T)->Unit) {
+        if(running) return
+        running=true
+        message=label
         Thread {
             val task=runCatching(work)
             runOnUiThread {
-                if(isFinishing || isDestroyed) return@runOnUiThread
-                busy(false,"")
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                running=false
                 task.onSuccess(done).onFailure {
-                    status.text=if(it is IllegalArgumentException && it.message?.firstOrNull()?.code?.let { c->c>255 }==true)
-                        it.message else "处理失败，请检查图片、网络或模型配置。不会自动重试。"
+                    message=if(it is IllegalArgumentException && (it.message?.firstOrNull()?.code ?: 0)>255)
+                        it.message.orEmpty() else "处理失败，请用清晰正面照与透明背景的上衣图片重试。"
                 }
             }
         }.start()
     }
-    private fun pick(id:Int) {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),id)
+    private fun pick(code:Int) {
+        if(!running) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),code)
     }
     private fun showInputs() {
-        inputs.removeAllViews()
-        listOf(person,shirt).forEachIndexed { index,bm->
-            inputs.addView(ImageView(this).apply {
-                setImageBitmap(bm)
-                contentDescription=if(index==0) "人像" else "服装"
-                setOnClickListener { if(bm!=null) view.setImageBitmap(bm) }
-            },LinearLayout.LayoutParams(0,-1,1f))
-        }
         result=null
-        adjust.visibility=View.GONE
-        view.setImageBitmap(person ?: shirt)
-        status.text="本地两种模式用透明短袖 PNG。快速贴合后可点本地生成修补接缝。云端支持商品照。"
+        display=shirt ?: person
+        message=when {
+            shirt==null -> "选择一张上衣平铺图，纯色背景可使用去底功能。"
+            person==null -> "可先存入衣橱，或选择一张露出双肩和胯部的正面照。"
+            else -> "先快速贴合调整宽长，再用本地模型修补衣缘。"
+        }
+    }
+    private fun save() {
+        if(result==null || running) return
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/png")
+            .putExtra(Intent.EXTRA_TITLE,"TryOn-${System.currentTimeMillis()}.png"),3)
+    }
+    @Composable private fun Tile(bm:Bitmap?,text:String,code:Int,modifier:Modifier) {
+        Card(modifier.clickable(enabled=!running) { pick(code) },insideMargin=DpSize(12.dp,8.dp)) {
+            Row(Modifier.height(48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(bm!=null) Image(bm.asImageBitmap(),text,Modifier.size(44.dp))
+                else Text("＋",fontSize=22.sp)
+                Text((if(bm==null) "选择" else "更换")+text,fontSize=15.sp)
+            }
+        }
     }
     override fun onCreate(state:Bundle?) {
+        applyLite()
         super.onCreate(state)
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        root.setOnApplyWindowInsetsListener { v,i->
-            v.setPadding(i.systemWindowInsetLeft+18,i.systemWindowInsetTop,i.systemWindowInsetRight+18,i.systemWindowInsetBottom)
-            i
-        }
-        fun row(block:LinearLayout.()->Unit) { root.addView(LinearLayout(this).apply(block)) }
-        row {
-            action("选人像"){ pick(1) }
-            action("选衣服"){ pick(2) }
-            action("衣橱"){ wardrobe.open { shirt=it; showInputs() } }
-            action("存入衣橱"){ shirt?.let { wardrobe.add(it) } ?: run { status.text="请先选衣服" } }
-            action("去底"){
-                val b=shirt
-                if(b==null) status.text="请先选择纯色背景服装图"
-                else job("正在去除纯色背景",{ removeBackdrop(b) }) { shirt=it; showInputs(); view.setImageBitmap(it) }
-            }
-        }
-        inputs=LinearLayout(this)
-        root.addView(inputs,-1,(60*resources.displayMetrics.density).toInt())
-        view=ImageView(this)
-        root.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-        status=TextView(this)
-        root.addView(status)
-        adjust=LinearLayout(this)
-        root.addView(adjust)
-        fun slider(title:String,initial:Int,applyValue:(Float)->Unit) {
-            adjust.addView(TextView(this).apply { text=title })
-            adjust.addView(SeekBar(this).apply {
-                max=100
-                progress=initial
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(b:SeekBar,p:Int,user:Boolean) { applyValue(p/100f) }
-                    override fun onStartTrackingTouch(b:SeekBar) {}
-                    override fun onStopTrackingTouch(b:SeekBar) { local(useGan) }
-                })
-            },LinearLayout.LayoutParams(0,-2,1f))
-        }
-        slider("宽",50){ fit=.6f+.8f*it }
-        slider("长",50){ length=.82f+.8f*it }
-        row {
-            action("快速贴合"){ local(false) }
-            action("本地生成"){ local(true) }
-            action("云端生成"){ cloud() }
-        }
-        row {
-            action("手动叠图"){ startActivity(Intent(this@TryActivity,MainActivity::class.java)) }
-            action("看原图"){ view.setImageBitmap(person) }
-            action("看结果"){ result?.let(view::setImageBitmap) }
-            action("保存结果"){
-                if(result!=null) startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/png")
-                    .putExtra(Intent.EXTRA_TITLE,"TryOn-${System.currentTimeMillis()}.png"),3)
-                else status.text="请先完成试穿"
-            }
-        }
-        setContentView(root)
-        if(intent.getBooleanExtra("avatar",false)) person=avatar
-        avatar=null
+        person=avatar; shirt=garment; pose=anchors; anchors=null
+        avatar=null; garment=null
         showInputs()
-        if(person==null) pick(1)
+        setContent {
+            Lite {
+                Heading("离线试穿","ON DEVICE", "返回"){ finish() }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Tile(person,"人像",1,Modifier.weight(1f))
+                    Tile(shirt,"上衣",2,Modifier.weight(1f))
+                }
+                Card(Modifier.fillMaxWidth().weight(1f),cornerRadius=24.dp) {
+                    Box(Modifier.fillMaxSize().padding(8.dp),contentAlignment=Alignment.Center) {
+                        val bm=display
+                        if(bm!=null) Image(bm.asImageBitmap(),"试衣预览",Modifier.fillMaxSize())
+                        else Note("选择人像与上衣开始试穿")
+                        if(running) Box(Modifier.fillMaxSize().background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface.copy(alpha=.87f)),contentAlignment=Alignment.Center) {
+                            Text("正在本机处理…",fontSize=16.sp)
+                        }
+                    }
+                }
+                Column(Modifier.heightIn(max=if(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp<560) 118.dp else 302.dp)
+                    .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Note(message)
+                    if(result!=null) Group(listOf("原图","结果","保存 PNG"),if(display===person) 0 else 1) { i->
+                        if(!running) when(i) { 0->display=person; 1->display=result; else->save() }
+                    }
+                    Group(listOf("衣橱","去底","收藏","手动叠图")) { i->
+                        val b=shirt
+                        if(!running) when(i) {
+                            0->wardrobe.open { shirt=it; showInputs() }
+                            1->if(b!=null) job("正在移除背景",{removeBackdrop(b)}) { shirt=it; showInputs() } else message="请先选择上衣"
+                            2->if(b!=null) wardrobe.add(b) else message="请先选择上衣"
+                            else->startActivity(Intent(this@TryActivity,MainActivity::class.java))
+                        }
+                    }
+                    if(person!=null && shirt!=null) {
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Note("宽")
+                            Slider(modifier=Modifier.weight(1f),progress=widthRatio,enabled=!running) { widthRatio=it }
+                            Note("长")
+                            Slider(modifier=Modifier.weight(1f),progress=lengthRatio,enabled=!running) { lengthRatio=it }
+                        }
+                        Note("调整后重新点选贴合或生成")
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Button("快速贴合",{local(false)},modifier=Modifier.weight(1f),enabled=!running,submit=true,cornerRadius=25.dp)
+                    Button("本地生成",{local(true)},modifier=Modifier.weight(1f),enabled=!running,cornerRadius=25.dp)
+                }
+            }
+        }
+        if(state==null) {
+            if(intent.getBooleanExtra("add",false)) pick(2)
+            else if(person==null) pick(1)
+        }
     }
     override fun onActivityResult(code:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(code,resultCode,data)
@@ -137,7 +140,7 @@ class TryActivity:Activity() {
             val image=result ?: return
             job("正在保存",{
                 check(contentResolver.openOutputStream(uri)?.use { image.compress(Bitmap.CompressFormat.PNG,100,it) }==true)
-            }) { status.text="已保存 PNG" }
+            }) { message="已保存 PNG" }
         } else job("读取中",{
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,uri)) { dec,info,_ ->
                 dec.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
@@ -151,16 +154,16 @@ class TryActivity:Activity() {
     }
     private fun ready():Boolean {
         if(person!=null && shirt!=null) return true
-        status.text="请先选择人像和衣服"
+        message="请先选择人像和衣服"
         return false
     }
     private fun local(generate:Boolean) {
         if(!ready()) return
         val a=person!!; val b=shirt!!
-        adjust.visibility=View.GONE
-        useGan=generate
+        val fit=.6f+.8f*widthRatio
+        val length=.82f+.8f*lengthRatio
         result=null
-        view.setImageBitmap(person)
+        display=person
         val startTime=android.os.SystemClock.elapsedRealtime()
         job(if(generate) "本机识别并生成衣缘，首次加载请稍候…" else "本机识别肩部和髋部…",{
             require(b.hasAlpha() && listOf(0,b.width-1).any { x-> Color.alpha(b.getPixel(x,0))<128 }) { "离线试穿需要透明背景的上衣 PNG" }
@@ -169,46 +172,8 @@ class TryActivity:Activity() {
         }) {
             pose=it.first
             result=it.second
-            view.setImageBitmap(result)
-            adjust.visibility=View.VISIBLE
-            status.text=if(generate) "本机耗时 ${android.os.SystemClock.elapsedRealtime()-startTime} ms · 光影适配及衣缘重绘完成" else "离线贴合预览 · 松开滑块更新，不模拟布料"
+            display=result
+            message=if(generate) "本机耗时 ${android.os.SystemClock.elapsedRealtime()-startTime} ms · 光影适配及衣缘重绘完成" else "离线贴合预览 · 可调整宽长后重新贴合"
         }
     }
-    private fun cloud() {
-        if(!ready()) return
-        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        fun field(label:String,value:String)=EditText(this).apply {
-            hint=label
-            setSingleLine()
-            setText(value)
-            isSaveEnabled=false
-            panel.addView(this)
-        }
-        val address=field("完整 HTTPS 地址",prefs.getString("url", "https://api.openai.com/v1/images/edits")!!)
-        val model=field("模型名称",prefs.getString("model","gpt-image-1")!!)
-        val token=field("本次 API Key","").apply { inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val dialog=AlertDialog.Builder(this).setTitle("双图编辑接口").setView(panel)
-            .setMessage("只使用你信任的接口。密钥仅用于本次请求。")
-            .setNegativeButton("取消",null).setPositiveButton("下一步",null).show()
-        dialog.getButton(-1).setOnClickListener {
-            val url=runCatching { endpoint(address.text.toString()) }.getOrNull()
-            if(url==null) { address.error="需要 HTTPS 地址，以 /images/edits 结尾"; return@setOnClickListener }
-            val name=model.text.toString().trim()
-            val key=token.text.toString().trim()
-            if(name.isEmpty() || key.isEmpty()) { token.error="请输入模型和密钥"; return@setOnClickListener }
-            dialog.dismiss()
-            AlertDialog.Builder(this).setTitle("确认发送并生成？")
-                .setMessage("本次将向 $url 发送上方两张图片（含可见面部）、换装指令和密钥。模型 $name。服务商可能留存图片并收费。不会发送量体表。")
-                .setNegativeButton("取消",null).setPositiveButton("发送一次"){ _,_->
-                    prefs.edit().putString("url",url.toString()).putString("model",name).apply()
-                    adjust.visibility=View.GONE
-                    result=null
-                    view.setImageBitmap(person)
-                    job("生成中，请保持页面打开。退出不保证停止计费。",{
-                        editor.render(url,key,name,person!!,shirt!!)
-                    }) { result=it; view.setImageBitmap(it); status.text="AI 试衣效果仅供参考，不代表真实尺码" }
-                }.show()
-        }
-    }
-    override fun onDestroy() { super.onDestroy(); Thread { editor.stop() }.start() }
 }

@@ -10,7 +10,25 @@ import android.view.ViewGroup.LayoutParams.*
 import android.widget.*
 import java.util.Locale
 
-class FitActivity:Activity() {
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import top.yukonga.miuix.kmp.basic.Button as MButton
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Text
+
+class FitActivity:ComponentActivity() {
     private var cut=Cut.TEE
     private var fabric:Fabric?=null
     private var ease=2.4
@@ -122,8 +140,7 @@ class FitActivity:Activity() {
     private var scan:Scan?=null
     private var ratio:Double?=null
     private var left:Float?=null
-    private var category=0
-    private var currentGroup=-1
+    private var category by mutableIntStateOf(0)
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     private fun choosePhoto() {
         if(photo.drawable!=null) {
@@ -189,11 +206,9 @@ class FitActivity:Activity() {
             .setNegativeButton("取消",null).show()
     }
     private val prefs by lazy { getSharedPreferences("body_v1",MODE_PRIVATE) }
-    private var female=false
+    private var female by mutableStateOf(false)
     private lateinit var preview:Preview
-    private lateinit var title:TextView
-    private lateinit var list:LinearLayout
-    private var values=preset(false).toMutableMap()
+    private var values by mutableStateOf(preset(false).toMutableMap())
     private val undo=ArrayDeque<Map<String,Double>>()
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun fmt(n:Double)=String.format(Locale.ROOT,"%.1f",n)
@@ -204,74 +219,193 @@ class FitActivity:Activity() {
         setPadding(0,0,0,0)
         setOnClickListener { action() }
     }
-    private fun LinearLayout.item(label:String,action:()->Unit) {
-        addView(button(label,action),LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
+    private var tab by mutableIntStateOf(0)
+    private var facing by mutableIntStateOf(0)
+    private var revision by mutableIntStateOf(0)
+    private fun tryOn(useAvatar:Boolean,garment:android.graphics.Bitmap?=null) {
+        fun open(bm:android.graphics.Bitmap?) {
+            TryActivity.avatar=bm
+            TryActivity.anchors=bm?.let { frame->
+                val cm=values.getValue("height").toFloat()
+                val scale=frame.height/(cm*maxOf(1.09f,.64f*preview.height/preview.width.coerceAtLeast(1)))
+                val hip=values.getValue("inside").toFloat()
+                val shoulder=values.getValue("shoulder").toFloat()
+                val breadth=values.getValue("hip").toFloat()*.30f
+                fun pair(y:Float,span:Float)=listOf(-1,1).map { dir->
+                    XY(frame.width/2f+dir*span*scale/2,frame.height/2f+(cm/2-y)*scale)
+                }
+                pair(cm*.818f,shoulder)+pair(hip+(cm*.818f-hip)*.15f,breadth)
+            }
+            TryActivity.garment=garment
+            startActivity(Intent(this,TryActivity::class.java))
+        }
+        if(!useAvatar) open(null) else preview.capture {
+            if(it!=null) open(it) else toast("截图失败，请稍后重试")
+        }
+    }
+    private fun resetProfile() {
+        AlertDialog.Builder(this).setMessage("恢复当前档案的示例尺寸？")
+            .setPositiveButton("恢复"){ _,_->save(preset(female)) }.setNegativeButton("取消",null).show()
     }
     override fun onCreate(state:Bundle?) {
+        applyLite()
         super.onCreate(state)
-        val root=row().apply { orientation=LinearLayout.VERTICAL }
-        root.setOnApplyWindowInsetsListener { v,i ->
-            v.setPadding(i.systemWindowInsetLeft+dp(10),i.systemWindowInsetTop,
-                i.systemWindowInsetRight+dp(10),i.systemWindowInsetBottom)
-            i
-        }
-        title=TextView(this).apply { textSize=17f; gravity=Gravity.CENTER }
-        root.addView(title,MATCH_PARENT,dp(36))
-        preview=Preview(this).apply { id=android.R.id.custom }
+        tab=state?.getInt("tab") ?: 0
+        preview=Preview(this).apply { id=android.R.id.custom; dark=darkUi() }
         photo=ImageView(this).apply {
             visibility=android.view.View.GONE
             scaleType=ImageView.ScaleType.FIT_CENTER
-            setOnTouchListener { _,e ->
+            setOnTouchListener { _,e->
                 if(e.actionMasked==android.view.MotionEvent.ACTION_UP) calibrate(e.x)
                 true
             }
         }
-        root.addView(row().apply {
-            addView(preview,LinearLayout.LayoutParams(0,MATCH_PARENT,1f))
-            addView(photo,LinearLayout.LayoutParams(0,MATCH_PARENT,1f))
-        },LinearLayout.LayoutParams(MATCH_PARENT,0,1.55f))
-        root.addView(row().apply {
-            item("正面"){ preview.pose(0f) }
-            item("侧面"){ preview.pose(90f) }
-            item("背面"){ preview.pose(180f) }
-            item("脸部"){ preview.portrait() }
-            item("材质"){ preview.clay=!preview.clay; preview.requestRender() }
-            item("AI 试衣"){
-                AlertDialog.Builder(this@FitActivity).setTitle("选择试衣人像")
-                    .setItems(arrayOf("我的 3D 数字人（正面）","从相册选真人照片")) { _,which->
-                        if(which==0) {
-                            preview.capture { bitmap->
-                                if(bitmap==null) toast("截图失败，请重新尝试")
-                                else {
-                                    TryActivity.avatar=bitmap
-                                    startActivity(Intent(this@FitActivity,TryActivity::class.java).putExtra("avatar",true))
+        switch(prefs.getBoolean("female",false))
+        setContent {
+            Lite {
+                BackHandler(tab!=0) { tab=0; photo.visibility=android.view.View.GONE; preview.pose(0f); facing=0 }
+                val pages=listOf("试衣间","衣橱","我的")
+                Heading(pages[tab],if(tab==0) "TRY ON THE CLOTHES" else if(tab==1) "本地收藏" else "个人档案",
+                    if(tab==2) "外观" else "离线轻量") { themeDialog() }
+                if(tab==1) {
+                    key(revision) { Closet(Modifier.weight(1f)) }
+                } else {
+                    val current=revision
+                    val short=androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp<510
+                    if(!short || tab==0) {
+                        AndroidView(factory={ ctx->
+                            LinearLayout(ctx).apply {
+                                for(child in listOf(preview,photo)) {
+                                    (child.parent as? android.view.ViewGroup)?.removeView(child)
+                                    addView(child,LinearLayout.LayoutParams(0,MATCH_PARENT,1f))
                                 }
                             }
-                        } else startActivity(Intent(this@FitActivity,TryActivity::class.java))
-                    }.show()
+                        },modifier=Modifier.fillMaxWidth().weight(if(tab==0) 1f else .86f))
+                    }
+                    if(tab==0) {
+                        if(!short) {
+                            Group(listOf("正面","侧面","背面","近景"),facing) { n->
+                                facing=n
+                                if(n==3) preview.portrait() else preview.pose(90f*n)
+                            }
+                            Card(Modifier.fillMaxWidth(),insideMargin=androidx.compose.ui.unit.DpSize(16.dp,12.dp)) {
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                                    for(k in listOf("height","chest","waist","hip")) {
+                                        Column {
+                                            Note(measures.first { it.key==k }.label)
+                                            Text(fmt(values.getValue(k)),fontSize=19.sp,fontWeight=FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Group(listOf("选面料","吹风","切换材质","选照片")) { n->
+                            when(n) {
+                                0->clothMenu()
+                                1->if(fabric==null) clothMenu() else preview.wind()
+                                2->{ preview.clay=!preview.clay; preview.requestRender() }
+                                else->tryOn(false)
+                            }
+                        }
+                        MButton("用数字人试衣",onClick={tryOn(true)},modifier=Modifier.fillMaxWidth(),submit=true,cornerRadius=26.dp)
+                    } else {
+                        Group(listOf("量体","体态","捏脸"),category) { n->
+                            category=n
+                            photo.visibility=if(n==2 && photo.drawable!=null) android.view.View.VISIBLE else android.view.View.GONE
+                            if(n==2) preview.portrait() else preview.pose(n*90f)
+                            refresh()
+                        }
+                        key(current) { Profile(Modifier.weight(1f)) }
+                    }
+                }
+                Card(Modifier.fillMaxWidth(),insideMargin=androidx.compose.ui.unit.DpSize(5.dp,5.dp),cornerRadius=30.dp) {
+                    Row(Modifier.fillMaxWidth()) {
+                        for(i in pages.indices) Pill(pages[i],i==tab,Modifier.weight(1f)) {
+                            tab=i
+                            photo.visibility=if(i==2 && category==2 && photo.drawable!=null) android.view.View.VISIBLE else android.view.View.GONE
+                            facing=0
+                            if(i==2 && category==2) preview.portrait() else preview.pose(0f)
+                        }
+                    }
+                }
             }
-        })
-        root.addView(row().apply {
-            item("男模"){ switch(false) }
-            item("女模"){ switch(true) }
-            item("布料"){ clothMenu() }
-            item("吹风"){ if(fabric==null) clothMenu() else preview.wind() }
-            item("撤销"){ if(undo.isNotEmpty()) save(undo.removeLast(),false) }
-            item("重置"){
-                AlertDialog.Builder(this@FitActivity).setMessage("恢复当前档案的示例尺寸？")
-                    .setPositiveButton("恢复"){ _,_->save(preset(female)) }.setNegativeButton("取消",null).show()
+        }
+    }
+    override fun onSaveInstanceState(out:Bundle) {
+        out.putInt("tab",tab)
+        super.onSaveInstanceState(out)
+    }
+    private fun themeDialog() {
+        val cfg=getSharedPreferences("lite",0)
+        AlertDialog.Builder(this).setTitle("外观").setSingleChoiceItems(arrayOf("跟随系统","纯白","素黑"),cfg.getInt("mode",0)) { dialog,i->
+            dialog.dismiss()
+            if(i!=cfg.getInt("mode",0)) { cfg.edit().putInt("mode",i).apply(); recreate() }
+        }.show()
+    }
+    @Composable private fun Profile(modifier:Modifier) {
+        val group=when(category) { 1->appearance.take(4); 2->appearance.drop(4); else->measures }
+        LazyColumn(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            item { Group(listOf("男模","女模","撤销","重置"),if(female) 1 else 0) { i->
+                when(i) {
+                    0,1->if((i==1)!=female) switch(i==1)
+                    2->if(undo.isNotEmpty()) save(undo.removeLast(),false) else toast("没有可撤销的修改")
+                    else->resetProfile()
+                }
+            } }
+            if(category==2) item {
+                MButton(if(photo.drawable==null) "导入正面照" else "清除参考照片",onClick={choosePhoto()},modifier=Modifier.fillMaxWidth())
             }
-        })
-        root.addView(row().apply {
-            item("量体"){ category=0; photo.visibility=android.view.View.GONE; preview.pose(0f); refresh() }
-            item("体态"){ category=1; photo.visibility=android.view.View.GONE; preview.pose(90f); refresh() }
-            item("捏脸"){ category=2; if(photo.drawable!=null) photo.visibility=android.view.View.VISIBLE; preview.portrait(); refresh() }
-            item("照片开关"){ choosePhoto() }
-        })
-        list=row().apply { orientation=LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(list) },LinearLayout.LayoutParams(MATCH_PARENT,0,1f))
-        setContentView(root)
-        switch(prefs.getBoolean("female",false))
+            item { Note(when(category) {
+                1->"外观参数仅用于调整体态。"
+                2->if(scan!=null) "已应用面部网格，清除照片后可手动调整。" else "照片仅在本次会话使用。"
+                else->"单位 cm · 初始数据为示例，点选查看量法并修改。"
+            }) }
+            items(group.size) { i->
+                val field=group[i]
+                Card(Modifier.fillMaxWidth().clickable { edit(field) },insideMargin=androidx.compose.ui.unit.DpSize(16.dp,15.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text(field.label,fontSize=16.sp)
+                        Text(fmt(values.getValue(field.key))+unit(field)+"   ›",fontSize=16.sp)
+                    }
+                }
+            }
+        }
+    }
+    @Composable private fun Closet(modifier:Modifier) {
+        val files=java.io.File(filesDir,"wardrobe").listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+        val clothes=getSharedPreferences("clothes",0)
+        Column(modifier,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            MButton("添加上衣",onClick={startActivity(Intent(this@FitActivity,TryActivity::class.java).putExtra("add",true))},modifier=Modifier.fillMaxWidth(),submit=true)
+            if(files.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
+                    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Text("衣橱还空着",fontSize=21.sp,fontWeight=FontWeight.Medium)
+                        Note("选一张上衣平铺图，去底后存入衣橱。")
+                    }
+                }
+            } else {
+                Note("点击服装试穿，或在管理中查看尺码建议。")
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns=androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+                    modifier=Modifier.weight(1f),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    items(files.size) { i->
+                        val file=files[i]
+                        val thumb=remember(file.path) {
+                            android.graphics.BitmapFactory.decodeFile(file.path,android.graphics.BitmapFactory.Options().apply { inSampleSize=4 })
+                        }
+                        Card(Modifier.fillMaxWidth().clickable {
+                            tryOn(false,android.graphics.BitmapFactory.decodeFile(file.path))
+                        },insideMargin=androidx.compose.ui.unit.DpSize(12.dp,12.dp)) {
+                            if(thumb!=null) Image(thumb.asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1f))
+                            Text(clothes.getString(file.name,null) ?: "上衣",fontSize=16.sp,maxLines=1)
+                        }
+                    }
+                }
+                MButton("管理衣橱与搭配建议",onClick={Wardrobe(this@FitActivity).open { tryOn(false,it) }},modifier=Modifier.fillMaxWidth())
+            }
+        }
     }
     private fun switch(next:Boolean) {
         clearPhoto()
@@ -294,26 +428,8 @@ class FitActivity:Activity() {
         refresh()
     }
     private fun refresh() {
-        title.text=(if(female) "女模" else "男模")+"  ·  "+fmt(values.getValue("height"))+" cm   /   本地档案"
+        revision++
         preview.update(values,female,scan)
-        list.removeAllViews()
-        val group=when(category) {
-            1 -> appearance.take(4)
-            2 -> appearance.drop(4)
-            else -> measures
-        }
-        list.addView(TextView(this).apply {
-            text=when(category) {
-                1 -> "体态 · 调节轮廓及重心，数值仅用于外观"
-                2 -> if(scan!=null) "面部网格已启用 · 再点照片开关清除，恢复手动五官" else "捏脸 · 单人正面照仅本次使用，识别失败可手动调整"
-                else -> "量体 · 滑动旋转或平移，双指缩放。初始值为示例"
-            }
-        })
-        for(field in group) list.addView(button(field.label+"      "+fmt(values.getValue(field.key))+unit(field)+"  ›"){ edit(field) })
-        if(currentGroup!=category) {
-            currentGroup=category
-            (list.parent as? ScrollView)?.scrollTo(0,0)
-        }
     }
     private fun unit(f:Measure)=when(f.key) {
         "lean" -> "°"
@@ -370,5 +486,5 @@ class FitActivity:Activity() {
         }
     }
     override fun onPause() { preview.onPause(); super.onPause() }
-    override fun onResume() { super.onResume(); preview.onResume() }
+    override fun onResume() { super.onResume(); preview.onResume(); revision++ }
 }
