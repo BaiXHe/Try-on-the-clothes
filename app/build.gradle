@@ -26,15 +26,15 @@ dependencies {
 }
 configurations { modelCheck }
 dependencies { modelCheck 'com.microsoft.onnxruntime:onnxruntime:1.20.0' }
-tasks.register("verifyModel", JavaExec) {
+tasks.register("compileModelCheck", JavaCompile) {
+    source = files("src/main/java/io/github/baixhe/tryon/Generator.java","../scripts/Check.java")
     classpath = configurations.modelCheck
+    destinationDirectory.set(layout.buildDirectory.dir("checkClasses"))
+    sourceCompatibility = "17"
+    targetCompatibility = "17"
+}
+tasks.register("verifyModel", JavaExec) {
+    dependsOn "compileModelCheck"
+    classpath = configurations.modelCheck + files(layout.buildDirectory.dir("checkClasses"))
     mainClass = "io.github.baixhe.tryon.Check"
-    dependsOn tasks.register("compileModelCheck", JavaCompile) {
-        source = files("src/main/java/io/github/baixhe/tryon/Generator.java","../scripts/Check.java")
-        classpath = configurations.modelCheck
-        destinationDirectory.set(layout.buildDirectory.dir("checkClasses"))
-        sourceCompatibility = "17"
-        targetCompatibility = "17"
-    }
-    classpath += files(layout.buildDirectory.dir("checkClasses"))
 }
