@@ -61,8 +61,13 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         val w=screenWidth
         val h=screenHeight
         val data=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder())
+        // GL errors persist across frames. Check readback separately.
+        val previous=g.glGetError()
+        if(previous!=GL_NO_ERROR) android.util.Log.w("TryCheck","Prior GL error $previous")
         g.glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,data)
-        check(g.glGetError()==GL_NO_ERROR)
+        val error=g.glGetError()
+        check(error==GL_NO_ERROR) { "Readback GL error $error" }
+        data.rewind()
         val pixels=IntArray(w*h)
         val rgba=data.asIntBuffer()
         for(y in 0 until h) for(x in 0 until w) {
@@ -73,6 +78,20 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         val full=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888)
         val width=minOf(w,(h*.8).toInt())
         return android.graphics.Bitmap.createBitmap(full,(w-width)/2,0,width,h)
+    }
+    private fun copySurface(done:(android.graphics.Bitmap?)->Unit) {
+        if(!isAttachedToWindow || !holder.surface.isValid || width<=0 || height<=0) {
+            done(null)
+            return
+        }
+        val crop=minOf(width,(height*.8).toInt())
+        val x=(width-crop)/2
+        val frame=android.graphics.Bitmap.createBitmap(crop,height,android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(this,android.graphics.Rect(x,0,x+crop,height),frame,
+                { status->done(if(status==android.view.PixelCopy.SUCCESS) frame else null) },
+                android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch(_:IllegalArgumentException) { done(null) }
     }
     private var mesh=emptyList<Strip>()
     private var heightCm=175f
@@ -243,8 +262,10 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         }
         pending?.let { done->
             pending=null
-            val image=runCatching { readFrame(g) }.getOrNull()
-            post { done(image) }
+            val image=runCatching { readFrame(g) }
+                .onFailure { android.util.Log.w("TryCheck","Using surface copy",it) }.getOrNull()
+            if(image!=null) post { done(image) }
+            else postOnAnimation { postOnAnimation { copySurface(done) } }
         }
     }
 }
