@@ -19,8 +19,10 @@ class TryActivity:Activity() {
     private lateinit var status:TextView
     private lateinit var inputs:LinearLayout
     private lateinit var adjust:LinearLayout
+    private var useGan=false
     private var fit=1f
     private var length=1.22f
+    private val wardrobe by lazy { Wardrobe(this) }
     private val editor=Editor()
     private val buttons=mutableListOf<Button>()
     private val prefs by lazy { getSharedPreferences("editor",MODE_PRIVATE) }
@@ -62,7 +64,7 @@ class TryActivity:Activity() {
         result=null
         adjust.visibility=View.GONE
         view.setImageBitmap(person ?: shirt)
-        status.text="离线请用紧贴边缘裁剪的透明短袖上衣 PNG。生成式支持商品照。"
+        status.text="本地两种模式用透明短袖 PNG。快速贴合后可点本地生成修补接缝。云端支持商品照。"
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -75,7 +77,13 @@ class TryActivity:Activity() {
         row {
             action("选人像"){ pick(1) }
             action("选衣服"){ pick(2) }
-            action("手动叠图"){ startActivity(Intent(this@TryActivity,MainActivity::class.java)) }
+            action("衣橱"){ wardrobe.open { shirt=it; showInputs() } }
+            action("存入衣橱"){ shirt?.let { wardrobe.add(it) } ?: run { status.text="请先选衣服" } }
+            action("去底"){
+                val b=shirt
+                if(b==null) status.text="请先选择纯色背景服装图"
+                else job("正在去除纯色背景",{ removeBackdrop(b) }) { shirt=it; showInputs(); view.setImageBitmap(it) }
+            }
         }
         inputs=LinearLayout(this)
         root.addView(inputs,-1,(60*resources.displayMetrics.density).toInt())
@@ -93,17 +101,19 @@ class TryActivity:Activity() {
                 setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(b:SeekBar,p:Int,user:Boolean) { applyValue(p/100f) }
                     override fun onStartTrackingTouch(b:SeekBar) {}
-                    override fun onStopTrackingTouch(b:SeekBar) { local() }
+                    override fun onStopTrackingTouch(b:SeekBar) { local(useGan) }
                 })
             },LinearLayout.LayoutParams(0,-2,1f))
         }
         slider("宽",50){ fit=.6f+.8f*it }
         slider("长",50){ length=.82f+.8f*it }
         row {
-            action("离线试穿"){ local() }
-            action("AI 生成"){ cloud() }
+            action("快速贴合"){ local(false) }
+            action("本地生成"){ local(true) }
+            action("云端生成"){ cloud() }
         }
         row {
+            action("手动叠图"){ startActivity(Intent(this@TryActivity,MainActivity::class.java)) }
             action("看原图"){ view.setImageBitmap(person) }
             action("看结果"){ result?.let(view::setImageBitmap) }
             action("保存结果"){
@@ -144,20 +154,23 @@ class TryActivity:Activity() {
         status.text="请先选择人像和衣服"
         return false
     }
-    private fun local() {
+    private fun local(generate:Boolean) {
         if(!ready()) return
         val a=person!!; val b=shirt!!
         adjust.visibility=View.GONE
-        job("本机识别肩部和髋部…",{
+        useGan=generate
+        result=null
+        view.setImageBitmap(person)
+        job(if(generate) "本机识别并生成衣缘，首次加载请稍候…" else "本机识别肩部和髋部…",{
             require(b.hasAlpha() && listOf(0,b.width-1).any { x-> Color.alpha(b.getPixel(x,0))<128 }) { "离线试穿需要透明背景的上衣 PNG" }
             val points=pose ?: landmarks(a)
-            points to dress(a,b,points,fit,length)
+            points to if(generate) fuse(applicationContext,a,b,points,fit,length) else dress(a,b,points,fit,length)
         }) {
             pose=it.first
             result=it.second
             view.setImageBitmap(result)
             adjust.visibility=View.VISIBLE
-            status.text="离线贴合预览 · 松开滑块更新，不模拟布料"
+            status.text=if(generate) "本地 MI-GAN 已重绘衣缘 · 调整宽长会重新生成" else "离线贴合预览 · 松开滑块更新，不模拟布料"
         }
     }
     private fun cloud() {

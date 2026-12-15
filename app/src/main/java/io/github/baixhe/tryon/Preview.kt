@@ -12,6 +12,38 @@ import javax.microedition.khronos.opengles.GL10.*
 import kotlin.math.*
 
 class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
+    private var torso:Surface?=null
+    private var drape:Draping?=null
+    private var textileId=0
+    private var boundPattern:android.graphics.Bitmap?=null
+    fun wear(fabric:Fabric?,ease:Double,pattern:android.graphics.Bitmap?) {
+        queueEvent {
+            drape=fabric?.let { Draping(it,ease,pattern) }
+            torso?.let { drape?.reset(it) }
+        }
+        requestRender()
+    }
+    fun wind() {
+        queueEvent { drape?.gust() }
+        requestRender()
+    }
+    private fun renderCloth(g:GL10) {
+        val garment=drape
+        val pattern=garment?.pattern
+        if(pattern==null && textileId!=0) {
+            g.glDeleteTextures(1,intArrayOf(textileId),0)
+            textileId=0
+            boundPattern=null
+        }
+        if(garment==null) return
+        if(pattern!=null && textileId==0) {
+            val ids=IntArray(1)
+            g.glGenTextures(1,ids,0)
+            textileId=ids[0]
+        }
+        if(garment.draw(g,textileId,boundPattern!==pattern)) postOnAnimation { requestRender() }
+        boundPattern=pattern
+    }
     private var layer:FaceLayer?=null
     private var uploaded:android.graphics.Bitmap?=null
     private var skinId=0
@@ -125,6 +157,8 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         queueEvent {
             if(token==generation.get()) {
                 val parts=Anatomy(copy,female).surfaces
+                torso=parts.first { it.name=="suit" }
+                torso?.let { drape?.reset(it) }
                 layer=scan?.let { FaceLayer(it,parts.first { s->s.name=="face" }) }
                 val features=setOf("eye","pupil","iris","lip","brow","nostril")
                 mesh=parts.filterNot { scan!=null && it.name in features }.map { Strip(it) }
@@ -136,6 +170,8 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
     override fun onSurfaceCreated(g:GL10,config:EGLConfig) {
         texture=0
         uploaded=null
+        textileId=0
+        boundPattern=null
         skinId=skinTexture(g)
         g.glClearColor(.93f,.94f,.95f,1f)
         g.glEnable(GL_DEPTH_TEST)
@@ -188,6 +224,7 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
             }
         }
 
+        renderCloth(g)
         val face=layer
         if(face!=null && !clay) {
             if(texture==0) {

@@ -11,6 +11,76 @@ import android.widget.*
 import java.util.Locale
 
 class FitActivity:Activity() {
+    private var fabric:Fabric?=null
+    private var ease=2.4
+    private var pattern:android.graphics.Bitmap?=null
+    private fun clothMenu() {
+        val box=row().apply { orientation=LinearLayout.VERTICAL }
+        val options=RadioGroup(this)
+        val labels=listOf("不穿外层")+Fabric.values().map { it.label }
+        labels.forEachIndexed { index,label->
+            options.addView(RadioButton(this).apply {
+                id=100+index
+                text=label
+            })
+        }
+        options.check(101+(fabric?.ordinal ?: 1))
+        box.addView(options)
+        val value=TextView(this)
+        fun label(n:Int) { value.text="衣摆初始余量 "+fmt(n/10.0)+" cm（径向）" }
+        val slider=SeekBar(this).apply {
+            max=55
+            progress=(ease*10).toInt()
+            label(progress)
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b:SeekBar,p:Int,user:Boolean) { label(p) }
+                override fun onStartTrackingTouch(b:SeekBar) {}
+                override fun onStopTrackingTouch(b:SeekBar) {}
+            })
+        }
+        box.addView(value)
+        box.addView(slider)
+        val useTexture=CheckBox(this).apply {
+            text="使用已选面料图案"
+            isEnabled=pattern!=null
+            isChecked=pattern!=null
+        }
+        box.addView(useTexture)
+        fun applySelection() {
+            fabric=Fabric.values().getOrNull(options.checkedRadioButtonId-101)
+            ease=slider.progress/10.0
+            if(!useTexture.isChecked) pattern=null
+            preview.wear(fabric,ease,pattern)
+            preview.pose(0f)
+        }
+        AlertDialog.Builder(this).setTitle("3D 无袖上衣")
+            .setMessage("选择面料与宽松度。上身后点吹风观察布料回落。")
+            .setView(box).setPositiveButton("应用"){ _,_->applySelection() }
+            .setNegativeButton("取消",null)
+            .setNeutralButton("面料图片"){ _,_->
+                applySelection()
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),42)
+            }.show()
+    }
+    private fun importPattern(uri:android.net.Uri) {
+        Thread {
+            val image=runCatching {
+                val source=android.graphics.ImageDecoder.createSource(contentResolver,uri)
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder,_,_->
+                    decoder.setTargetSize(512,512)
+                    decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                if(image==null) { toast("无法读取图案"); return@runOnUiThread }
+                pattern=image
+                if(fabric==null) fabric=Fabric.COTTON
+                preview.wear(fabric,ease,pattern)
+            }
+        }.start()
+    }
     private lateinit var photo:ImageView
     private var scan:Scan?=null
     private var ratio:Double?=null
@@ -36,6 +106,7 @@ class FitActivity:Activity() {
     }
     override fun onActivityResult(code:Int,result:Int,data:Intent?) {
         super.onActivityResult(code,result,data)
+        if(code==42 && result==RESULT_OK) { data?.data?.let { importPattern(it) }; return }
         if(code!=23 || result!=RESULT_OK) return
         val uri=data?.data ?: return
         val profile=female
@@ -145,6 +216,8 @@ class FitActivity:Activity() {
         root.addView(row().apply {
             item("男模"){ switch(false) }
             item("女模"){ switch(true) }
+            item("布料"){ clothMenu() }
+            item("吹风"){ if(fabric==null) clothMenu() else preview.wind() }
             item("撤销"){ if(undo.isNotEmpty()) save(undo.removeLast(),false) }
             item("重置"){
                 AlertDialog.Builder(this@FitActivity).setMessage("恢复当前档案的示例尺寸？")
