@@ -13,7 +13,7 @@ import kotlin.math.*
 
 data class Scan(val photo:Bitmap,val vertices:List<V>,val indices:List<Int>)
 fun reconstruct(photo:Bitmap):Scan? {
-    val client=FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS)
+    val client=FaceMeshDetection.getClient(FaceMeshDetectorOptions.Builder().build())
     try {
         val face=Tasks.await(client.process(InputImage.fromBitmap(photo,0))).singleOrNull() ?: return null
         val points=face.allPoints.sortedBy { it.index }.map {
