@@ -4,3 +4,6 @@ build/
 local.properties
 *.jks
 *.keystore
+
+app/src/main/assets/migan.onnx*
+app/src/main/assets/MI-GAN-LICENSE.txt
