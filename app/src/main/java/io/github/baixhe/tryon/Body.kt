@@ -91,7 +91,7 @@ fun body(m:Map<String,Double>,female:Boolean):List<List<Ring>> {
         parts+=listOf(arm(-.03,.1),arm(.01,u*.86),arm(.10,u*1.08),arm(.26,u,"upper"),
             arm(.47,u*.87),arm(.54,v("lower")*.92),arm(.64,v("lower"),"lower"),
             arm(.86,w*1.19),arm(1.0,w,"wrist"),arm(1.09,w*1.21).let{it.copy(a=it.a*.68,b=it.b*1.16)},
-            arm(1.22,w*.91).let{it.copy(a=it.a*.6)},arm(1.29,.1))
+            arm(1.22,w*.91).let{it.copy(a=it.a*.6)},arm(1.29,.1)).reversed()
         val dx=pelvis.a*.51*dir
         fun limb(t:Double,c:Double,tag:String="",z:Double=0.0)=section(leg*t,c,1.10,dx,z,tag)
         val thigh=v("thigh")
@@ -99,7 +99,7 @@ fun body(m:Map<String,Double>,female:Boolean):List<List<Ring>> {
         parts+=listOf(limb(1.08,.1),limb(1.02,thigh*.93),limb(.955,thigh,"thigh"),
             limb(.81,thigh*.93,z=.5),limb(.63,thigh*.75,z=1.0),limb(.52,calf*.98,z=1.4),
             limb(.46,calf*.92),limb(.34,calf,"calf",-1.2),limb(.23,calf*.88,z=-1.0),
-            limb(.124,v("ankle"),"ankle"),limb(.065,v("ankle")*1.1),limb(.03,.1))
+            limb(.124,v("ankle"),"ankle"),limb(.065,v("ankle")*1.1),limb(.03,.1)).reversed()
         val f=v("foot")
         fun foot(t:Double,k:Double)=Ring(t*leg,dx,f*(k*.46-.18),f*.19*k,f*.5*k,"foot")
         parts+=listOf(foot(0.0,.01),foot(.002,.96),foot(.038,1.0),foot(.066,.8),foot(.104,.43),foot(.112,.02))
