@@ -34,7 +34,7 @@ fun smooth(rows:List<Ring>):List<Ring> = buildList {
         val after=rows[min(rows.lastIndex,i+2)]
         val dy=b.y-a.y
         add(a)
-        val steps=ceil(dy/1.35).toInt().coerceIn(2,10)
+        val steps=ceil(dy/.82).toInt().coerceIn(2,10)
         for(j in 1 until steps) {
             val t=j.toDouble()/steps
             fun curve(get:(Ring)->Double):Double {
@@ -86,6 +86,11 @@ class Anatomy(private val m:Map<String,Double>,female:Boolean) {
             val arm=index==2 || index==5
             val foot=index==4 || index==7
             val rows=smooth(if(arm) source.drop(2) else source)
+            val controls=if(index==0) depths.map { field->
+                val key=field.key.removeSuffix("Depth")
+                val anchor=source.first { it.tag==key && abs(it.perimeter()-v(key))<.001 }
+                anchor.y to v(field.key)
+            }.sortedBy { it.first } else emptyList()
             val points=rows.map { r ->
                 val y=r.y
                 val trunk=index==0
@@ -108,9 +113,22 @@ class Anatomy(private val m:Map<String,Double>,female:Boolean) {
                     V(r.a*x*(1+delta),y,r.b*z*(1+delta))
                 }
                 val scale=if(foot || r.tag=="shoulder") 1.0 else r.perimeter()/circumference(raw)
-                raw.map { p->
+                val shaped=raw.map { p->
                     if(foot) V(r.x+p.x,y,r.z+p.z-.16*r.b)
                     else V(r.x+p.x*scale,y,r.z+depth+p.z*scale)
+                }
+                if(!trunk || controls.none { it.second>0 }) shaped else {
+                    val natural=shaped.maxOf { it.z }-shaped.minOf { it.z }
+                    val idx=controls.indices.minBy { abs(y-controls[it].first) }
+                    val (level,depth)=controls[idx]
+                    val radius=if(y<level) controls.getOrNull(idx-1)?.let { (level-it.first)/2 } ?: 6.0
+                        else controls.getOrNull(idx+1)?.let { (it.first-level)/2 } ?: 7.0
+                    val t=(1-abs(y-level)/radius).coerceIn(0.0,1.0)
+                    if(t==0.0 || depth==0.0) shaped else {
+                        val perimeter=r.perimeter()
+                        val target=natural+(min(depth,perimeter*.42)-natural)*t*t*(3-2*t)
+                        fitDepth(shaped,target,perimeter)
+                    }
                 }
             }
             fun section(name:String,c:Int,from:Int,to:Int) {
@@ -196,4 +214,29 @@ class Anatomy(private val m:Map<String,Double>,female:Boolean) {
         }
         if(style==3) oval("bun",hair,0.0,cy+sy*.59,cz-b*.91,4.3,4.1,4.5)
     }
+}
+
+// Fit the actual deformed section, not an idealised ellipse. The perimeter
+// grows monotonically with horizontal scale when depth is held fixed.
+fun fitDepth(row:List<V>,target:Double,perimeter:Double):List<V> {
+    val lo=row.minOf { it.z }
+    val hi=row.maxOf { it.z }
+    val zScale=target/(hi-lo)
+    val mid=(hi+lo)*.5
+    val dx=DoubleArray(row.size)
+    val dz=DoubleArray(row.size)
+    for(i in row.indices) {
+        val delta=row[i]-row[(i+1)%row.size]
+        dx[i]=delta.x*delta.x
+        dz[i]=delta.z*delta.z*zScale*zScale
+    }
+    var low=0.0
+    var high=4.0
+    repeat(26) {
+        val k=(low+high)/2
+        var length=0.0
+        for(i in dx.indices) length+=sqrt(dx[i]*k*k+dz[i])
+        if(length<perimeter) low=k else high=k
+    }
+    return row.map { V(it.x*(low+high)/2,it.y,mid+(it.z-mid)*zScale) }
 }

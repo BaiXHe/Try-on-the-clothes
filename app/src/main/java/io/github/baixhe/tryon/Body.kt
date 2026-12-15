@@ -4,7 +4,7 @@ import kotlin.math.*
 
 data class Measure(val key:String, val label:String, val min:Int, val max:Int,
                    val male:Double, val female:Double, val guide:String)
-val measures = listOf(
+val baseMeasures = listOf(
     Measure("height","身高",140,210,175.0,163.0,"赤脚站直，从地面量到头顶"),
     Measure("head","头围",45,70,57.0,55.0,"经过眉弓上方和后脑最突出点绕一周"),
     Measure("neck","颈围",24,60,38.0,33.0,"在颈部中段水平绕一周"),
@@ -22,13 +22,22 @@ val measures = listOf(
     Measure("ankle","踝围",12,40,22.0,20.0,"脚踝上方最细处绕一周"),
     Measure("foot","脚长",17,36,26.0,23.5,"站立，从脚跟量至最长脚趾")
 )
+val depths=listOf(
+    Measure("chestDepth","胸厚",0,55,0.0,0.0,"与胸围同高度，量背部到胸前的水平直线距离，0 为自动"),
+    Measure("waistDepth","腰厚",0,55,0.0,0.0,"与腰围同高度，量后腰到腹前的水平直线距离，0 为自动"),
+    Measure("hipDepth","臀厚",0,55,0.0,0.0,"与臀围同高度，量臀部后缘到前缘的水平直线距离，0 为自动")
+)
+val measures=baseMeasures+depths
 fun preset(female:Boolean) = fields.associate { it.key to if(female) it.female else it.male }
 fun valid(m:Map<String,Double>) = measures.all {
     (m[it.key] ?: Double.NaN) in it.min.toDouble()..it.max.toDouble()
+} && depths.all {
+    val d=m.getValue(it.key)
+    d==0.0 || d/m.getValue(it.key.removeSuffix("Depth")) in 0.14..0.41
 } && m.getValue("inside") / m.getValue("height") in 0.33..0.55 &&
     m.getValue("arm") / m.getValue("height") in 0.24..0.43
 
-const val SIDES = 64
+const val SIDES = 128
 // Coordinates in centimetres. Y points up, positive Z faces the viewer.
 data class Ring(val y:Double,val x:Double,val z:Double,val a:Double,val b:Double,val tag:String="") {
     fun point(i:Int):DoubleArray {

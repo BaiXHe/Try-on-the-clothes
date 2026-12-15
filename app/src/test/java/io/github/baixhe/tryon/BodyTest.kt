@@ -8,7 +8,7 @@ class BodyTest {
     @Test fun checkDimensions() {
         for(f in listOf(false,true)) {
             val base=preset(f)
-            for(field in measures) {
+            for(field in baseMeasures) {
                 val m=base+(field.key to base.getValue(field.key)+1.3)
                 val parts=body(m,f)
                 assertNotEquals(body(base,f),parts)

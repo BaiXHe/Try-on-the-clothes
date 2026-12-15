@@ -12,13 +12,14 @@ import java.util.Locale
 
 class FitActivity:Activity() {
     private lateinit var photo:ImageView
+    private var scan:Scan?=null
     private var ratio:Double?=null
     private var left:Float?=null
     private var category=0
     private var currentGroup=-1
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     private fun choosePhoto() {
-        if(photo.visibility==android.view.View.VISIBLE) {
+        if(photo.drawable!=null) {
             clearPhoto()
             refresh()
             return
@@ -27,6 +28,7 @@ class FitActivity:Activity() {
             .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),23)
     }
     private fun clearPhoto() {
+        scan=null
         photo.setImageDrawable(null)
         photo.visibility=android.view.View.GONE
         left=null
@@ -39,9 +41,11 @@ class FitActivity:Activity() {
         val profile=female
         Thread {
             val ref=runCatching { reference(contentResolver,uri) }.getOrNull()
+            val fitted=ref?.let { runCatching { reconstruct(it.image) }.getOrNull() }
             runOnUiThread {
                 if(isDestroyed || isFinishing || profile!=female) return@runOnUiThread
                 if(ref==null) { toast("无法读取照片"); return@runOnUiThread }
+                scan=fitted
                 category=2
                 photo.setImageBitmap(ref.image)
                 photo.visibility=android.view.View.VISIBLE
@@ -49,7 +53,7 @@ class FitActivity:Activity() {
                 left=null
                 preview.portrait()
                 refresh()
-                toast(if(ratio==null) "未定位到单人双眼，可对照照片手动调整" else "依次点照片中左右太阳穴外缘，避开发丝")
+                toast(if(fitted!=null) "面部网格已生成，当前照片只在本次会话使用" else if(ratio==null) "未定位到单人双眼，可对照照片手动调整" else "依次点照片中左右太阳穴外缘，避开发丝")
             }
         }.start()
     }
@@ -123,7 +127,20 @@ class FitActivity:Activity() {
             item("背面"){ preview.pose(180f) }
             item("脸部"){ preview.portrait() }
             item("材质"){ preview.clay=!preview.clay; preview.requestRender() }
-            item("旧试衣"){ startActivity(Intent(this@FitActivity,MainActivity::class.java)) }
+            item("AI 试衣"){
+                AlertDialog.Builder(this@FitActivity).setTitle("选择试衣人像")
+                    .setItems(arrayOf("我的 3D 数字人（正面）","从相册选真人照片")) { _,which->
+                        if(which==0) {
+                            preview.capture { bitmap->
+                                if(bitmap==null) toast("截图失败，请重新尝试")
+                                else {
+                                    TryActivity.avatar=bitmap
+                                    startActivity(Intent(this@FitActivity,TryActivity::class.java).putExtra("avatar",true))
+                                }
+                            }
+                        } else startActivity(Intent(this@FitActivity,TryActivity::class.java))
+                    }.show()
+            }
         })
         root.addView(row().apply {
             item("男模"){ switch(false) }
@@ -135,9 +152,9 @@ class FitActivity:Activity() {
             }
         })
         root.addView(row().apply {
-            item("量体"){ category=0; clearPhoto(); preview.pose(0f); refresh() }
-            item("体态"){ category=1; clearPhoto(); preview.pose(90f); refresh() }
-            item("捏脸"){ category=2; preview.portrait(); refresh() }
+            item("量体"){ category=0; photo.visibility=android.view.View.GONE; preview.pose(0f); refresh() }
+            item("体态"){ category=1; photo.visibility=android.view.View.GONE; preview.pose(90f); refresh() }
+            item("捏脸"){ category=2; if(photo.drawable!=null) photo.visibility=android.view.View.VISIBLE; preview.portrait(); refresh() }
             item("照片开关"){ choosePhoto() }
         })
         list=row().apply { orientation=LinearLayout.VERTICAL }
@@ -167,7 +184,7 @@ class FitActivity:Activity() {
     }
     private fun refresh() {
         title.text=(if(female) "女模" else "男模")+"  ·  "+fmt(values.getValue("height"))+" cm   /   本地档案"
-        preview.update(values,female)
+        preview.update(values,female,scan)
         list.removeAllViews()
         val group=when(category) {
             1 -> appearance.take(4)
@@ -177,7 +194,7 @@ class FitActivity:Activity() {
         list.addView(TextView(this).apply {
             text=when(category) {
                 1 -> "体态 · 调节轮廓及重心，数值仅用于外观"
-                2 -> "捏脸 · 照片仅作本次参考，再点照片开关可清除"
+                2 -> if(scan!=null) "面部网格已启用 · 再点照片开关清除，恢复手动五官" else "捏脸 · 单人正面照仅本次使用，识别失败可手动调整"
                 else -> "量体 · 滑动旋转或平移，双指缩放。初始值为示例"
             }
         })
@@ -210,7 +227,7 @@ class FitActivity:Activity() {
                     val n=f.min+p/step.toDouble()
                     input.setText(fmt(n))
                     val trial=values+(f.key to n)
-                    if(valid(trial)) preview.update(trial,female)
+                    if(valid(trial)) preview.update(trial,female,scan)
                 }
                 override fun onStartTrackingTouch(b:SeekBar) {}
                 override fun onStopTrackingTouch(b:SeekBar) {}
@@ -225,7 +242,7 @@ class FitActivity:Activity() {
         val dialog=AlertDialog.Builder(this).setTitle(f.label+unit(f))
             .setMessage(f.guide+"\n可输入 "+f.min+"–"+f.max+unit(f))
             .setView(panel).setPositiveButton("保存",null).setNegativeButton("取消",null).create()
-        dialog.setOnDismissListener { preview.update(values,female) }
+        dialog.setOnDismissListener { preview.update(values,female,scan) }
         dialog.show()
         dialog.window?.setGravity(Gravity.BOTTOM)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -237,7 +254,7 @@ class FitActivity:Activity() {
                 if(valid(trial)) {
                     save(trial)
                     dialog.dismiss()
-                } else input.error="请核对身高、内侧腿长（身高的 33–55%）和臂长（24–43%）"
+                } else input.error="请核对厚度（0 或围度的 14–41%）、腿长（身高的 33–55%）和臂长（24–43%）"
             }
         }
     }

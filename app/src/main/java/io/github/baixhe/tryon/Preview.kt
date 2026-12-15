@@ -12,6 +12,35 @@ import javax.microedition.khronos.opengles.GL10.*
 import kotlin.math.*
 
 class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
+    private var layer:FaceLayer?=null
+    private var uploaded:android.graphics.Bitmap?=null
+    private var skinId=0
+    private var texture=0
+    private var screenWidth=0
+    private var screenHeight=0
+    private var pending:((android.graphics.Bitmap?)->Unit)?=null
+    fun capture(done:(android.graphics.Bitmap?)->Unit) {
+        pose(0f)
+        queueEvent { pending=done }
+        requestRender()
+    }
+    private fun readFrame(g:GL10):android.graphics.Bitmap {
+        val w=screenWidth
+        val h=screenHeight
+        val data=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder())
+        g.glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,data)
+        check(g.glGetError()==GL_NO_ERROR)
+        val pixels=IntArray(w*h)
+        val rgba=data.asIntBuffer()
+        for(y in 0 until h) for(x in 0 until w) {
+            val v=rgba.get(y*w+x)
+            pixels[(h-1-y)*w+x]=0xff000000.toInt() or ((v and 255) shl 16) or
+                (v and 0xff00) or ((v ushr 16) and 255)
+        }
+        val full=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888)
+        val width=minOf(w,(h*.8).toInt())
+        return android.graphics.Bitmap.createBitmap(full,(w-width)/2,0,width,h)
+    }
     private var mesh=emptyList<Strip>()
     private var heightCm=175f
     private var aspect=1f
@@ -58,9 +87,11 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
     @Volatile var clay=false
     private class Strip(surface:Surface) {
         val color=surface.color
+        val isSkin=surface.name in setOf("face","ear","finger","thumb","neck","palm")
         val rows=surface.rows.size
         val columns=surface.rows.first().size
         private fun buffer()=ByteBuffer.allocateDirect(rows*columns*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val tex=if(isSkin) buffer() else null
         val points=buffer()
         val normals=buffer()
         val count=(rows-1)*(columns+1)*2
@@ -69,6 +100,7 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
             val grid=surface.rows
             for(j in grid.indices) for(i in 0 until columns) {
                 val p=grid[j][i]
+                tex?.put(((p.x+p.z*.43)/5).toFloat())?.put((p.y/5).toFloat())
                 points.put(p.x.toFloat()).put(p.y.toFloat()).put(p.z.toFloat())
                 val up=grid[min(rows-1,j+1)][i]-grid[max(0,j-1)][i]
                 val around=grid[j][(i+1)%columns]-grid[j][(i+columns-1)%columns]
@@ -81,23 +113,30 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
                 indices.put(offset.toShort()).put((offset+columns).toShort())
             }
             indices.rewind()
+            tex?.rewind()
             points.rewind()
             normals.rewind()
         }
     }
     private val generation=java.util.concurrent.atomic.AtomicLong()
-    fun update(values:Map<String,Double>,female:Boolean) {
+    fun update(values:Map<String,Double>,female:Boolean,scan:Scan?=null) {
         val copy=values.toMap()
         val token=generation.incrementAndGet()
         queueEvent {
             if(token==generation.get()) {
-                mesh=Anatomy(copy,female).surfaces.map { Strip(it) }
+                val parts=Anatomy(copy,female).surfaces
+                layer=scan?.let { FaceLayer(it,parts.first { s->s.name=="face" }) }
+                val features=setOf("eye","pupil","iris","lip","brow","nostril")
+                mesh=parts.filterNot { scan!=null && it.name in features }.map { Strip(it) }
                 heightCm=copy.getValue("height").toFloat()
             }
         }
         requestRender()
     }
     override fun onSurfaceCreated(g:GL10,config:EGLConfig) {
+        texture=0
+        uploaded=null
+        skinId=skinTexture(g)
         g.glClearColor(.93f,.94f,.95f,1f)
         g.glEnable(GL_DEPTH_TEST)
         g.glEnable(GL_LIGHTING)
@@ -115,6 +154,8 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
         g.glEnableClientState(GL_NORMAL_ARRAY)
     }
     override fun onSurfaceChanged(g:GL10,w:Int,h:Int) {
+        screenWidth=w
+        screenHeight=h
         aspect=w.toFloat()/h.coerceAtLeast(1)
         g.glViewport(0,0,w,h)
     }
@@ -134,7 +175,37 @@ class Preview(ctx:Context):GLSurfaceView(ctx),GLSurfaceView.Renderer {
             val c=if(clay) 0x9ca5ae else strip.color
             g.glMaterialfv(GL_FRONT_AND_BACK,GL_DIFFUSE,floatArrayOf(
                 (c shr 16)/255f,((c shr 8) and 255)/255f,(c and 255)/255f,1f),0)
+            if(!clay && strip.tex!=null) {
+                g.glEnable(GL_TEXTURE_2D)
+                g.glBindTexture(GL_TEXTURE_2D,skinId)
+                g.glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+                g.glTexCoordPointer(2,GL_FLOAT,0,strip.tex)
+            }
             g.glDrawElements(GL_TRIANGLE_STRIP,strip.count,GL_UNSIGNED_SHORT,strip.indices)
+            if(!clay && strip.tex!=null) {
+                g.glDisableClientState(GL_TEXTURE_COORD_ARRAY)
+                g.glDisable(GL_TEXTURE_2D)
+            }
+        }
+
+        val face=layer
+        if(face!=null && !clay) {
+            if(texture==0) {
+                val id=IntArray(1)
+                g.glGenTextures(1,id,0)
+                texture=id[0]
+            }
+            face.draw(g,texture,uploaded!==face.photo)
+            uploaded=face.photo
+        } else if(texture!=0) {
+            g.glDeleteTextures(1,intArrayOf(texture),0)
+            texture=0
+            uploaded=null
+        }
+        pending?.let { done->
+            pending=null
+            val image=runCatching { readFrame(g) }.getOrNull()
+            post { done(image) }
         }
     }
 }
