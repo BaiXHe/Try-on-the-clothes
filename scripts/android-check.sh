@@ -11,18 +11,29 @@ test -f "$ANDROID_AVD_HOME/trycheck.avd/config.ini"
 printf 'avd.ini.encoding=UTF-8\npath=%s/trycheck.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/trycheck.ini"
 emulator -list-avds
 cmd=("$ANDROID_HOME/emulator/emulator")
-accel=off
-if [[ -w /dev/kvm ]]; then
+if [[ -c /dev/kvm ]]; then
+  ls -l /dev/kvm
+  if [[ ! -w /dev/kvm ]]; then
+    if ! command -v setfacl >/dev/null; then sudo apt-get install -y acl; fi
+    getfacl -p /dev/kvm > /tmp/trycheck.acl
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+  fi
   accel=on
-elif [[ -c /dev/kvm && "$(stat -c %G /dev/kvm)" == kvm ]] && sudo -n -u "$(id -un)" -g kvm test -w /dev/kvm; then
-  cmd=(sudo -n -u "$(id -un)" -g kvm env "ANDROID_HOME=$ANDROID_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" "HOME=$HOME" "$ANDROID_HOME/emulator/emulator")
-  accel=on
+else
+  export ANDROID_I_WANT_MY_TCG=yes
+  accel=off
 fi
+cleanup() {
+  tail -35 /tmp/emulator.log || true
+  timeout 6 adb logcat -d -s TryCheck AndroidRuntime | tail -70 || true
+  if [[ -n "${pid:-}" ]]; then kill "$pid" || true; fi
+  if [[ -f /tmp/trycheck.acl ]]; then sudo setfacl --restore=/tmp/trycheck.acl; fi
+}
+trap cleanup EXIT
 echo "Virtualization: $accel"
 adb start-server
 "${cmd[@]}" -avd trycheck -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel "$accel" -memory 3072 -cores 2 >/tmp/emulator.log 2>&1 &
 pid=$!
-trap 'tail -35 /tmp/emulator.log; timeout 6 adb logcat -d -s TryCheck AndroidRuntime | tail -70 || true; kill "$pid" || true' EXIT
 gradle :app:assembleDebugAndroidTest
 for i in {1..90}; do
   kill -0 "$pid" || exit 1
