@@ -6,7 +6,8 @@ import com.google.android.filament.gltfio.*
 import java.nio.ByteBuffer
 import kotlin.math.*
 
-internal class Stage(val surface:android.view.Surface,dark:Boolean) {
+internal class Stage(val surface:android.view.Surface,dark:Boolean):ViewerStage {
+    override val animated=true
     val engine=Engine.create()
     val chain=engine.createSwapChain(surface)
     val renderer=engine.createRenderer()
@@ -54,7 +55,7 @@ internal class Stage(val surface:android.view.Surface,dark:Boolean) {
     private val weights=FloatArray(3)
     private var instances=IntArray(0)
     var stature=1.75
-    fun replace(bytes:ByteArray,height:Double){
+    override fun replace(bytes:ByteArray,height:Double,template:ByteArray){
         stature=height
         val next=checkNotNull(loader.createAsset(ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }))
         resources.loadResources(next); next.releaseSourceData()
@@ -65,7 +66,7 @@ internal class Stage(val surface:android.view.Surface,dark:Boolean) {
     }
     private var lastAngle=Double.NaN
     private var lastHeight=Double.NaN
-    var framing:StudioFrame?=null
+    override var framing:StudioFrame?=null
         private set
     private var guide0:String?=null
     private var aspect0=0.0
@@ -82,7 +83,7 @@ internal class Stage(val surface:android.view.Surface,dark:Boolean) {
         if(lastHeight!=stature)framing=null
         lastHeight=stature;lastAngle=angle
     }
-    fun frame(w:Int,h:Int,angle:Double,zoom:Double,y:Double,seconds:Double,live:Boolean,guide:TapeGuide?):Boolean {
+    override fun frame(w:Int,h:Int,angle:Double,zoom:Double,y:Double,seconds:Double,live:Boolean,guide:TapeGuide?):Boolean {
         Life.weights(seconds,stature,live,weights)
         for(instance in instances)engine.renderableManager.setMorphWeights(instance,weights,0)
         view.viewport=Viewport(0,0,w,h)
@@ -101,7 +102,7 @@ internal class Stage(val surface:android.view.Surface,dark:Boolean) {
         renderer.render(view); renderer.endFrame()
         return true
     }
-    fun close(){
+    override fun close(){
         model?.let { scene.removeEntities(it.entities); loader.destroyAsset(it) }
         resources.destroy(); loader.destroy(); provider.destroyMaterials(); provider.destroy()
         lights.forEach { engine.destroyEntity(it); entities.destroy(it) }

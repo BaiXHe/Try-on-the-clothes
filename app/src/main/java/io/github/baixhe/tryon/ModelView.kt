@@ -25,7 +25,7 @@ internal class ModelView(ctx:Context,val dark:Boolean,private val tape:TapeOverl
         override fun onDown(e:MotionEvent)=true
         override fun onDoubleTap(e:MotionEvent):Boolean{showAngle(0);return true}
     })
-    private var scene3d:Stage?=null
+    private var scene3d:ViewerStage?=null
     private var turn=0.0
     private var zoom=1.0
     private var center=.5
@@ -94,7 +94,7 @@ internal class ModelView(ctx:Context,val dark:Boolean,private val tape:TapeOverl
         removeCallbacks(refresh)
         val s=scene3d ?: return
         if(!ready || !active || width<=0 || height<=0 || !isShown)return
-        val live=shown==null && request.key==null && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val live=s.animated && shown==null && request.key==null && android.animation.ValueAnimator.areAnimatorsEnabled()
         val seconds=(System.nanoTime()-epoch)*1e-9
         val guide=shown?.takeIf{it.key==request.key}
         if(!s.frame(width,height,turn,zoom,center,seconds,live,guide)){
@@ -154,7 +154,7 @@ internal class ModelView(ctx:Context,val dark:Boolean,private val tape:TapeOverl
                 }
                 runCatching {
                     val (bytes,guide,tools)=loaded.getOrThrow()
-                    scene.replace(bytes,snapshot.values.getValue("height")/100)
+                    scene.replace(bytes,snapshot.values.getValue("height")/100,checkNotNull(raw))
                     engine=tools
                     shown=guide
                     ready=true
@@ -173,8 +173,14 @@ internal class ModelView(ctx:Context,val dark:Boolean,private val tape:TapeOverl
         if(worker.isShutdown)worker=Executors.newSingleThreadExecutor()
         generation++
         try {
-            Gltfio.init()
-            scene3d=Stage(Surface(t),dark)
+            val manager=context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val version=manager.deviceConfigurationInfo.reqGlEsVersion
+            scene3d=if(version<=0x30000 || android.os.Build.HARDWARE in listOf("ranchu","goldfish")){
+                CompactStage(Surface(t),dark)
+            }else{
+                Gltfio.init()
+                Stage(Surface(t),dark)
+            }
         } catch(e:Throwable){
             android.util.Log.e("Viewer","Renderer initialization",e)
             status(false);return

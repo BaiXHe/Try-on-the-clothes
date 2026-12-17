@@ -27,6 +27,8 @@
 
 BodyModel 和 FormFit 在后台根据尺寸变形并重新计算法线，保留呼吸和重心移动。人体模型源自 [MakeHuman](https://github.com/makehumancommunity/makehuman)，渲染使用 [Filament](https://github.com/google/filament)。初始网格 SHA-256 为 b78c7d6f6c01bb94b31741dfd69ba9c5a2fc9ab073aa2e6cb60569d9b17e67f1。极端比例下仍可能出现局部穿插。输入分辨率并不代表身体还原精度。
 
+OpenGL ES 3.0 及以下设备和 Android 虚拟设备使用精简着色器显示同一份网格，支持旋转、缩放、尺寸变形和测量提示。该模式关闭呼吸和重心动画。其余设备沿用 Filament。
+
 ## 构建与检查
 
 使用 JDK 17、Gradle 8.9 和 Android SDK 35，在工程根目录运行 gradle :app:testDebugUnitTest :app:assembleRelease。常规 release 构建未签名，源码不含私钥。
