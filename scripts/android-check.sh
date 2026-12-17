@@ -25,7 +25,8 @@ else
 fi
 cleanup() {
   tail -35 /tmp/emulator.log || true
-  timeout 6 adb logcat -d -s TryCheck AndroidRuntime | tail -70 || true
+  timeout 8 adb logcat -d -s TryCheck Viewer AndroidRuntime Filament filament libc | tail -100 || true
+  timeout 8 adb logcat -d -b crash | tail -110 || true
   if [[ -n "${pid:-}" ]]; then kill "$pid" || true; fi
   if [[ -f /tmp/trycheck.acl ]]; then sudo setfacl --restore=/tmp/trycheck.acl; fi
 }
