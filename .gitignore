@@ -4,13 +4,10 @@ build/
 local.properties
 *.jks
 *.keystore
-
-app/src/main/assets/migan.onnx*
-app/src/main/assets/MI-GAN-LICENSE.txt
-
 .kotlin/
 *.apk
 *.idsig
 *.p12
 *.pass
 /Try*.zip
+app/src/main/assets/local-defaults.properties

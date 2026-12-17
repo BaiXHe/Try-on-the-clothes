@@ -1,0 +1,10 @@
+{
+  "source": "Look49",
+  "unit": "cm",
+  "height": 173.3, "head": 57.0, "neck": 37.5, "shoulder": 44.7,
+  "chest": 86.6, "waist": 76.2, "hip": 92.7, "inside": 79.0,
+  "arm": 58.4, "upper": 28.5, "lower": 25.0, "wrist": 16.5,
+  "thigh": 52.5, "calf": 36.0, "ankle": 21.5, "foot": 25.5,
+  "chestDepth": 0, "waistDepth": 0, "hipDepth": 0,
+  "appearance": {"muscle":45,"fat":45,"lean":0,"round":12,"tone":35}
+}

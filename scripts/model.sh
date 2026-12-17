@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-dir=app/src/main/assets
-mkdir -p "$dir"
-file="$dir/migan.onnx"
-sha=6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b
-if ! echo "$sha  $file" | sha256sum --check --status; then
-  for repo in edgetools/migan andraniksargsyan/migan; do
-    if curl --fail --silent --show-error --location --retry 2 --max-time 120 "https://huggingface.co/$repo/resolve/main/migan_pipeline_v2.onnx" -o "$file.tmp" &&
-        echo "$sha  $file.tmp" | sha256sum -c -; then
-      mv "$file.tmp" "$file"
-      break
-    fi
-  done
-fi
-echo "$sha  $file" | sha256sum -c -
-curl --fail --silent --show-error --location --retry 3 https://huggingface.co/edgetools/migan/raw/main/LICENSE -o "$dir/MI-GAN-LICENSE.txt"
-grep -qi 'permission is hereby granted' "$dir/MI-GAN-LICENSE.txt"
+# The offline mannequin is versioned with the app.
+echo '0105430a9f37b320568ee893e185d4d2174c4a084ff4a5d70bb3aeb687a399ca  app/src/main/assets/form.mhb' | sha256sum --check

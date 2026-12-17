@@ -6,7 +6,6 @@ pluginManagement { resolutionStrategy { eachPlugin { if(requested.id.id == "com.
 dependencyResolutionManagement {
     repositories {
         google { content { includeGroupByRegex "com[.]android.*"; includeGroupByRegex "androidx.*"; includeGroupByRegex "com[.]google[.](android|firebase|mlkit|testing|ar|oboe).*" } }
-        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
     }
 }

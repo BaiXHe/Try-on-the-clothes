@@ -1,43 +1,35 @@
 package io.github.baixhe.tryon
 
-import android.graphics.*
-import androidx.test.platform.app.InstrumentationRegistry
+import android.content.pm.PackageManager
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
-import org.junit.Test
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import org.junit.Test
 
 class DeviceCheck {
-    @Test fun localRenderAndInference() {
+    private fun labels(v:View):List<TextView>{
+        if(v is TextView)return listOf(v)
+        if(v !is ViewGroup)return emptyList()
+        return (0 until v.childCount).flatMap {labels(v.getChildAt(it))}
+    }
+    @Test fun offlineEditor(){
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("io.github.baixhe.tryon.lite",ctx.packageName)
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
-            ctx.checkSelfPermission(android.Manifest.permission.INTERNET))
-        val img=Bitmap.createBitmap(512,640,Bitmap.Config.ARGB_8888)
-        img.eraseColor(Color.LTGRAY)
-        val top=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)
-        Canvas(top).drawRoundRect(RectF(20f,8f,236f,245f),18f,18f,Paint().apply { color=Color.BLUE })
-        val points=listOf(XY(150f,150f),XY(362f,150f),XY(170f,450f),XY(342f,450f))
-        val start=System.nanoTime()
-        val result=fuse(ctx,img,top,points,1f,1.2f)
-        val time=(System.nanoTime()-start)/1000000
-        val quick=dress(img,top,points,1f,1.2f)
-        assertEquals(Color.LTGRAY,result.getPixel(0,0))
-        assertEquals(Color.BLUE,result.getPixel(256,300))
-        assertFalse(result.sameAs(quick))
-        android.util.Log.i("TryCheck","Android inference ms=$time")
+        assertEquals("io.github.baixhe.tryon.look42",ctx.packageName)
+        assertEquals(PackageManager.PERMISSION_DENIED,ctx.checkSelfPermission(android.Manifest.permission.INTERNET))
+        ctx.assets.open("form.mhb").use { assertTrue(it.available()>0) }
         ActivityScenario.launch(FitActivity::class.java).use { scenario->
-            var frame:Bitmap?=null
-            val latch=CountDownLatch(1)
-            scenario.onActivity { activity->
-                val preview=activity.findViewById<Preview>(android.R.id.custom)
-                preview.wear(Fabric.COTTON,2.4,null)
-                preview.postDelayed({ preview.capture { frame=it; latch.countDown() } },1500)
+            scenario.onActivity { a->
+                val buttons=labels(a.window.decorView)
+                assertFalse(buttons.any{ it.text.toString().contains("试衣") })
+                val edit=buttons.single{it.text.toString()=="尺寸"}
+                assertTrue(edit.performClick())
+                assertEquals("收起",edit.text.toString())
+                assertTrue(edit.performClick())
+                assertEquals("尺寸",edit.text.toString())
             }
-            assertTrue(latch.await(45,TimeUnit.SECONDS))
-            val shot=requireNotNull(frame)
-            assertNotEquals(shot.getPixel(1,1),shot.getPixel(shot.width/2,shot.height/2))
         }
     }
 }

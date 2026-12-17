@@ -1,54 +1,49 @@
 plugins {
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
+
     id 'com.android.application' version '8.7.3'
     id 'org.jetbrains.kotlin.android' version '2.0.21'
-    id "org.jetbrains.kotlin.plugin.compose" version "2.0.21"
 }
 def targetAbi = providers.gradleProperty("testEmulator").isPresent() ? "x86_64" : "arm64-v8a"
 android {
     buildFeatures { compose true }
+    namespace 'io.github.baixhe.tryon'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.baixhe.tryon.look42'
+        minSdk 29
+        targetSdk 35
+        versionCode 24
+        versionName '0.5.4-offline'
+        ndk { abiFilters targetAbi }
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    namespace 'io.github.baixhe.tryon'
-    compileSdk 35
-    defaultConfig {
-        applicationId 'io.github.baixhe.tryon'
-        applicationIdSuffix ".lite"
-        ndk { abiFilters targetAbi }
-        minSdk 29
-        targetSdk 35
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        versionCode 7
-        versionName '0.1.6-lite'
-    }
 }
-dependencies { testImplementation 'junit:junit:4.13.2' }
 dependencies {
     androidTestImplementation "androidx.test:runner:1.6.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
-    implementation "com.microsoft.onnxruntime:onnxruntime-android:1.20.0"
-    implementation 'com.google.mlkit:face-mesh-detection:16.0.0-beta1'
-    implementation 'com.google.mlkit:pose-detection:18.0.0-beta5'
-}
-configurations { modelCheck }
-dependencies { modelCheck 'com.microsoft.onnxruntime:onnxruntime:1.20.0' }
-tasks.register("compileModelCheck", JavaCompile) {
-    source = files("src/main/java/io/github/baixhe/tryon/Generator.java","../scripts/Check.java")
-    classpath = configurations.modelCheck
-    destinationDirectory.set(layout.buildDirectory.dir("checkClasses"))
-    sourceCompatibility = "17"
-    targetCompatibility = "17"
-}
-tasks.register("verifyModel", JavaExec) {
-    dependsOn "compileModelCheck"
-    classpath = configurations.modelCheck + files(layout.buildDirectory.dir("checkClasses"))
-    mainClass = "io.github.baixhe.tryon.Check"
-}
-dependencies {
+    androidTestImplementation "androidx.test:core:1.6.1"
     implementation "top.yukonga.miuix.kmp:miuix-android:0.2.5"
     implementation "androidx.activity:activity-compose:1.9.3"
     implementation "androidx.compose.foundation:foundation:1.7.5"
     implementation "androidx.compose.ui:ui:1.7.5"
+    implementation 'com.google.android.filament:filament-android:1.56.0'
+    implementation 'com.google.android.filament:gltfio-android:1.56.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.register("verifyModel") {
+    def mesh = file("src/main/assets/form.mhb")
+    inputs.file(mesh)
+    doLast {
+        def hash = java.security.MessageDigest.getInstance("SHA-256").digest(mesh.bytes).encodeHex().toString()
+        if (hash != "0105430a9f37b320568ee893e185d4d2174c4a084ff4a5d70bb3aeb687a399ca") {
+            throw new GradleException("The offline mannequin is incomplete or has changed")
+        }
+    }
 }
